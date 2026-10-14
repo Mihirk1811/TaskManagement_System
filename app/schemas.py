@@ -1,4 +1,4 @@
-from pydantic import BaseModel,ConfigDict
+from pydantic import BaseModel,ConfigDict,EmailStr
 from datetime import datetime
 
 class taskcreate(BaseModel):
@@ -29,18 +29,18 @@ class taskupdate(BaseModel):
 
 class usercreate(BaseModel):
     name:str
-    email:str
+    email:EmailStr
     password:str
 
 class userupdate(BaseModel):
     name:str
-    email:str
+    email:EmailStr
     password:str
 
 class userresponse(BaseModel):
     id:int
     name:str
-    email:str
+    email:EmailStr
     created_at:datetime
     tasks:list[taskresponse]=[]
 
@@ -49,5 +49,5 @@ class userresponse(BaseModel):
 # ------------------
 
 class login(BaseModel):
-    email:str
+    email:EmailStr
     password:str

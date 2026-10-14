@@ -37,7 +37,6 @@ def get_users(db: Session = Depends(get_db)):
     users = db.query(models.user).all()
     return users
 
-
 @router.get('/{id}', response_model=schemas.userresponse, status_code=status.HTTP_200_OK)
 def get_user(id: int, db: Session = Depends(get_db)):
     user = db.query(models.user).filter(models.user.id == id).first()

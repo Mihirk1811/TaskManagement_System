@@ -1,13 +1,27 @@
+from contextlib import asynccontextmanager
+import logging
+
 from fastapi import FastAPI
-from .database import engine,Base
+from .database import Base, engine, verify_database_connection
 from .router import task,user
 from app.middleware.request_middleware import request_tracking_middleware
 
-Base.metadata.create_all(bind=engine)
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    verify_database_connection()
+    Base.metadata.create_all(bind=engine)
+    logger.info("%s startup complete", app.title)
+    yield
+
+
 app = FastAPI(
     title="Task Management API",
     description="Basic FastAPI project using PostgreSQL and SQLAlchemy",
-    version="1.0.0"
+    version="1.0.0",
+    lifespan=lifespan,
 )
 
 app.middleware("http")(request_tracking_middleware)

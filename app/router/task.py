@@ -20,7 +20,7 @@ def create_task(task: schemas.taskcreate, db: Session = Depends(get_db),current_
         )
 
     new_task = models.task(
-        title=task.title,
+        title=task.title, 
         description=task.description,
         owner_id=task.owner_id,
     )
