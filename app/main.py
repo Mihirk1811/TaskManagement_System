@@ -25,7 +25,6 @@ app = FastAPI(
 )
 
 app.middleware("http")(request_tracking_middleware)
-
 app.include_router(task.router)
 app.include_router(user.router)
 
