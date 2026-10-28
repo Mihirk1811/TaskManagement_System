@@ -4,7 +4,9 @@ import logging
 from fastapi import FastAPI
 from .database import Base, engine, verify_database_connection
 from .router import task,user
-from app.middleware.request_middleware import request_tracking_middleware
+from app.middleware.auth_middleware import (
+    authentication_middleware,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -24,7 +26,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-app.middleware("http")(request_tracking_middleware)
+app.middleware("http")(authentication_middleware)
 app.include_router(task.router)
 app.include_router(user.router)
 

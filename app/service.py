@@ -1,3 +1,4 @@
+import logging
 
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
@@ -6,56 +7,129 @@ from . import models, schemas
 from .utils.password import hash_password, verify_password
 from .oauth2 import create_access_token
 
+# Redis cache functions
+
+from .cache.redis_cache import (
+    get_cached_task,
+    set_cached_task,
+    delete_cached_task,
+)
+
+logger = logging.getLogger(__name__)
+
+
+# ==========================================================
+# TASK SERVICES
+# ==========================================================
+
 
 # CREATE TASK
-def create_task(db: Session, task_data: schemas.taskcreate):
-    # Check whether the owner exists
+def create_task(
+    db: Session,
+    task_data: schemas.taskcreate,
+    user_id: int,
+):
+
+    # Check whether authenticated user exists
     owner = (
         db.query(models.user)
-        .filter(models.user.id == task_data.owner_id)
+        .filter(models.user.id == user_id)
         .first()
     )
 
     if owner is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"user with id {task_data.owner_id} not found",
+            detail=f"User with id {user_id} not found",
         )
 
     # Create task object
     new_task = models.task(
         title=task_data.title,
         description=task_data.description,
-        owner_id=task_data.owner_id,
+        owner_id=user_id,
     )
 
     db.add(new_task)
     db.commit()
     db.refresh(new_task)
 
+    logger.info(
+        "Task created | task_id=%s | user_id=%s",
+        new_task.id,
+        user_id,
+    )
+
     return new_task
 
 
 # GET ALL TASKS
-def get_tasks(db: Session):
-    return db.query(models.task).all()
+def get_tasks(
+    db: Session,
+    user_id: int | None,
+):
+
+    query = db.query(models.task)
+    if user_id is not None:
+        query = query.filter(models.task.owner_id == user_id)
+
+    return query.all()
 
 
-# GET TASK BY ID
-def get_task(db: Session, task_id: int):
-    task = (
-        db.query(models.task)
-        .filter(models.task.id == task_id)
-        .first()
-    )
+# GET TASK BY ID WITH REDIS CACHING
 
+def get_task(
+    db: Session,
+    task_id: int,
+    user_id: int | None,
+):  
+
+    if user_id is not None:
+        cached_task = get_cached_task(
+            user_id=user_id,
+            task_id=task_id,
+        )
+
+        if cached_task is not None:
+            logger.info(
+                "Returning task from Redis | task_id=%s",
+                task_id
+            )
+            return cached_task
+
+    query = db.query(models.task).filter(models.task.id == task_id)
+    if user_id is not None:
+        query = query.filter(models.task.owner_id == user_id)
+    task = query.first()
+
+    # STEP 4: Check task exists
     if task is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"task with id {task_id} not found",
+            detail=f"Task with id {task_id} not found",
         )
 
-    return task
+    if user_id is None:
+        return task
+
+    # STEP 5: Convert SQLAlchemy object to Pydantic
+    task_response = schemas.taskresponse.model_validate(
+        task,
+        from_attributes=True,
+    )
+
+    # STEP 6: Convert to JSON-compatible dictionary
+    task_data = task_response.model_dump(mode="json")
+
+    # STEP 7: Store in Redis
+    set_cached_task(
+        user_id=user_id,
+        task_id=task_id,
+        task_data=task_data,
+    )
+
+    # STEP 8: Return response
+    return task_response
 
 
 # UPDATE TASK (PUT)
@@ -63,10 +137,15 @@ def update_task(
     db: Session,
     task_id: int,
     task_data: schemas.taskupdate,
+    user_id: int,
 ):
+
     db_task = (
         db.query(models.task)
-        .filter(models.task.id == task_id)
+        .filter(
+            models.task.id == task_id,
+            models.task.owner_id == user_id,
+        )
         .first()
     )
 
@@ -88,25 +167,55 @@ def update_task(
     db.commit()
     db.refresh(db_task)
 
+    # Invalidate Redis cache after successful update
+    delete_cached_task(
+        user_id=user_id,
+        task_id=task_id,
+    )
+
+    logger.info(
+        "Task updated and cache invalidated | task_id=%s",
+        task_id,
+    )
+
     return db_task
 
 
 # DELETE TASK
-def delete_task(db: Session, task_id: int):
+def delete_task(
+    db: Session,
+    task_id: int,
+    user_id: int,
+):
+
     db_task = (
         db.query(models.task)
-        .filter(models.task.id == task_id)
+        .filter(
+            models.task.id == task_id,
+            models.task.owner_id == user_id,
+        )
         .first()
     )
 
     if db_task is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"task with id {task_id} not found",
+            detail=f"Task with id {task_id} not found",
         )
 
     db.delete(db_task)
     db.commit()
+
+    # Delete task from Redis cache
+    delete_cached_task(
+        user_id=user_id,
+        task_id=task_id,
+    )
+
+    logger.info(
+        "Task deleted and cache invalidated | task_id=%s",
+        task_id,
+    )
 
     return {"message": "task deleted successfully"}
 
@@ -116,36 +225,59 @@ def patch_task(
     db: Session,
     task_id: int,
     task_data: schemas.taskupdate,
+    user_id: int,
 ):
+
     task = (
         db.query(models.task)
-        .filter(models.task.id == task_id)
+        .filter(
+            models.task.id == task_id,
+            models.task.owner_id == user_id,
+        )
         .first()
     )
 
     if task is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"task with id {task_id} not found",
+            detail=f"Task with id {task_id} not found",
         )
 
-    # Get only the fields explicitly sent by the client
+    # Get only fields explicitly sent by client
     update_data = task_data.model_dump(exclude_unset=True)
 
-    # Update the provided fields
+    # Update provided fields
     for field, value in update_data.items():
         setattr(task, field, value)
 
     db.commit()
     db.refresh(task)
 
+    # Invalidate Redis cache
+    delete_cached_task(
+        user_id=user_id,
+        task_id=task_id,
+    )
+
+    logger.info(
+        "Task patched and cache invalidated | task_id=%s",
+        task_id,
+    )
+
     return task
 
 
-# ------------------------user -------------------
+# ==========================================================
+# USER SERVICES
+# ==========================================================
+
 
 # CREATE USER
-def create_user(db: Session, user_data: schemas.usercreate):
+def create_user(
+    db: Session,
+    user_data: schemas.usercreate,
+):
+
     existing_user = (
         db.query(models.user)
         .filter(models.user.email == user_data.email)
@@ -173,11 +305,16 @@ def create_user(db: Session, user_data: schemas.usercreate):
 
 # GET ALL USERS
 def get_users(db: Session):
+
     return db.query(models.user).all()
 
 
 # GET USER BY ID
-def get_user(db: Session, user_id: int):
+def get_user(
+    db: Session,
+    user_id: int,
+):
+
     user = (
         db.query(models.user)
         .filter(models.user.id == user_id)
@@ -187,7 +324,7 @@ def get_user(db: Session, user_id: int):
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"user with id {user_id} not found",
+            detail=f"User with id {user_id} not found",
         )
 
     return user
@@ -199,6 +336,7 @@ def update_user(
     user_id: int,
     user_data: schemas.userupdate,
 ):
+
     db_user = (
         db.query(models.user)
         .filter(models.user.id == user_id)
@@ -208,7 +346,7 @@ def update_user(
     if db_user is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="user Not Found",
+            detail="User Not Found",
         )
 
     existing_user = (
@@ -237,7 +375,11 @@ def update_user(
 
 
 # DELETE USER
-def delete_user(db: Session, user_id: int):
+def delete_user(
+    db: Session,
+    user_id: int,
+):
+
     user = (
         db.query(models.user)
         .filter(models.user.id == user_id)
@@ -271,21 +413,36 @@ def delete_user(db: Session, user_id: int):
     return {"message": "User deleted successfully"}
 
 
+# ==========================================================
+# LOGIN SERVICE
+# ==========================================================
+
+
 # LOGIN HELPER
-def login_user(email: str, password: str, db: Session):
+def login_user(
+    email: str,
+    password: str,
+    db: Session,
+):
+
     user = (
         db.query(models.user)
         .filter(models.user.email == email)
         .first()
     )
 
-    if user is None or not verify_password(password, user.password):
+    if user is None or not verify_password(
+        password,
+        user.password,
+    ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid Email or Password",
         )
 
-    access_token = create_access_token({"user_id": user.id})
+    access_token = create_access_token(
+        {"user_id": user.id}
+    )
 
     return {
         "access_token": access_token,

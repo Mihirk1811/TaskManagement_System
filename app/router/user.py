@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from .. import schemas, service
 from ..database import get_db
+from ..oauth2 import oauth2_scheme
 
 
 router = APIRouter(
@@ -18,6 +19,7 @@ router = APIRouter(
     "/",
     response_model=schemas.userresponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(oauth2_scheme)],
 )
 def create_user(
     user: schemas.usercreate,
@@ -54,6 +56,7 @@ def get_user(
     "/{id}",
     response_model=schemas.userresponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[Depends(oauth2_scheme)],
 )
 def update_user(
     id: int,
@@ -64,7 +67,7 @@ def update_user(
 
 
 # DELETE USER
-@router.delete("/{id}")
+@router.delete("/{id}", dependencies=[Depends(oauth2_scheme)])
 def delete_user(
     id: int,
     db: Session = Depends(get_db),
