@@ -7,12 +7,19 @@ from . import models, schemas
 from .utils.password import hash_password, verify_password
 from .oauth2 import create_access_token
 
-# Redis cache functions
+# Redis cache functions                                 
 
-from .cache.redis_cache import (
+from .cache.task_cache import (
     get_cached_task,
     set_cached_task,
     delete_cached_task,
+)
+from .cache.user_cache import (
+    get_cached_users,
+    set_cached_users,
+    get_cached_user,
+    set_cached_user,
+    delete_cached_user,
 )
 
 logger = logging.getLogger(__name__)
@@ -53,6 +60,8 @@ def create_task(
     db.add(new_task)
     db.commit()
     db.refresh(new_task)
+
+    delete_cached_user(user_id)
 
     logger.info(
         "Task created | task_id=%s | user_id=%s",
@@ -172,6 +181,7 @@ def update_task(
         user_id=user_id,
         task_id=task_id,
     )
+    delete_cached_user(user_id)
 
     logger.info(
         "Task updated and cache invalidated | task_id=%s",
@@ -211,6 +221,7 @@ def delete_task(
         user_id=user_id,
         task_id=task_id,
     )
+    delete_cached_user(user_id)
 
     logger.info(
         "Task deleted and cache invalidated | task_id=%s",
@@ -258,6 +269,7 @@ def patch_task(
         user_id=user_id,
         task_id=task_id,
     )
+    delete_cached_user(user_id)
 
     logger.info(
         "Task patched and cache invalidated | task_id=%s",
@@ -300,13 +312,24 @@ def create_user(
     db.commit()
     db.refresh(new_user)
 
+    delete_cached_user(new_user.id)
+
     return new_user
 
 
 # GET ALL USERS
 def get_users(db: Session):
+    cached_users = get_cached_users()
+    if cached_users is not None:
+        return cached_users
 
-    return db.query(models.user).all()
+    users = db.query(models.user).all()
+    user_responses = [
+        schemas.userresponse.model_validate(user).model_dump(mode="json")
+        for user in users
+    ]
+    set_cached_users(user_responses)
+    return user_responses
 
 
 # GET USER BY ID
@@ -314,6 +337,9 @@ def get_user(
     db: Session,
     user_id: int,
 ):
+    cached_user = get_cached_user(user_id)
+    if cached_user is not None:
+        return cached_user
 
     user = (
         db.query(models.user)
@@ -327,7 +353,10 @@ def get_user(
             detail=f"User with id {user_id} not found",
         )
 
-    return user
+    user_response = schemas.userresponse.model_validate(user)
+    user_data = user_response.model_dump(mode="json")
+    set_cached_user(user_id, user_data)
+    return user_response
 
 
 # UPDATE USER
@@ -371,6 +400,8 @@ def update_user(
     db.commit()
     db.refresh(db_user)
 
+    delete_cached_user(user_id)
+
     return db_user
 
 
@@ -409,6 +440,8 @@ def delete_user(
 
     db.delete(user)
     db.commit()
+
+    delete_cached_user(user_id)
 
     return {"message": "User deleted successfully"}
 

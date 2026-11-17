@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from .. import schemas, service
 from ..database import get_db
 from ..oauth2 import oauth2_scheme
+from app.tasks.email_tasks import send_welcome_email
 
 
 router = APIRouter(
@@ -25,7 +26,12 @@ def create_user(
     user: schemas.usercreate,
     db: Session = Depends(get_db),
 ):
-    return service.create_user(db, user)
+    new_user = service.create_user(db, user)
+    send_welcome_email.delay(
+    user_email=new_user.email,
+    username=new_user.name
+    )
+    return new_user
 
 
 # GET ALL USERS

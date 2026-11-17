@@ -33,6 +33,18 @@ class Settings(BaseSettings):
     REDIS_DB: int = 0
     REDIS_TTL: int = 60
 
+    # Email delivery settings
+    SMTP_SERVER: str
+    SMTP_PORT: int = 587
+    SMTP_USERNAME: str
+    SMTP_PASSWORD: str
+    SMTP_FROM_EMAIL: str
+    SMTP_FROM_NAME: str = "Task Management App"
+
+    # Celery settings (local defaults; Docker overrides the host to `redis`)
+    CELERY_BROKER_URL: str = "redis://localhost:6379/1"
+    CELERY_RESULT_BACKEND: str = "redis://localhost:6379/2"
+
 
     secret_key: str
     algorithm: str

@@ -4,7 +4,7 @@ import logging
 from redis.exceptions import RedisError
 
 from app.config import settings
-from . import redis_client
+from .redis_client import redis_client
 
 
 logger = logging.getLogger(__name__)

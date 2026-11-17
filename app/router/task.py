@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 
 from app import schemas, service
 from app.database import get_db
-from app.oauth2 import oauth2_scheme
+from app.oauth2 import optional_oauth2_scheme, oauth2_scheme
 
 
 router = APIRouter(
@@ -44,6 +44,7 @@ def create_task(
 @router.get(
     "/",
     response_model=list[schemas.taskresponse],
+    dependencies=[Depends(optional_oauth2_scheme)],
 )
 def get_tasks(
     request: Request,
@@ -64,6 +65,7 @@ def get_tasks(
 @router.get(
     "/{task_id}",
     response_model=schemas.taskresponse,
+    dependencies=[Depends(optional_oauth2_scheme)],
 )
 def get_task(
     task_id: int,

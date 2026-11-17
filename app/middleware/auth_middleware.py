@@ -36,14 +36,17 @@ async def authentication_middleware(request: Request, call_next):
     if request.method == "OPTIONS":
         return await call_next(request)
 
-    # 2. Allow public routes and static CSS files without a token
+    # 2. Allow public routes and static CSS files without a token.
+    # Public GET endpoints may still use a supplied token for user-scoped
+    # behavior such as task caching.
+    is_public_get = (
+        request.method == "GET"
+        and is_public_get_path(request.url.path)
+    )
     if (
         request.url.path in PUBLIC_PATHS
         or request.url.path.startswith("/static/")
-        or (
-            request.method == "GET"
-            and is_public_get_path(request.url.path)
-        )
+        or (is_public_get and not request.headers.get("Authorization"))
     ):
         return await call_next(request)
 

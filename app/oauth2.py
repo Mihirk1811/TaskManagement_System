@@ -19,6 +19,11 @@ oauth2_scheme = OAuth2PasswordBearer(
     tokenUrl="users/token"
 )
 
+optional_oauth2_scheme = OAuth2PasswordBearer(
+    tokenUrl="users/token",
+    auto_error=False,
+)
+
 
 def create_access_token(data: dict):
     to_encode = data.copy()
