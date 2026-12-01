@@ -1,7 +1,11 @@
+import hashlib
 import logging
+import secrets
+from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException, status
-from sqlalchemy.orm import Session
+from sqlalchemy import func, or_
+from sqlalchemy.orm import Session, joinedload
 
 from . import models, schemas
 from .utils.password import hash_password, verify_password
@@ -25,6 +29,50 @@ from .cache.user_cache import (
 logger = logging.getLogger(__name__)
 
 
+def _validate_assignee(
+    db: Session,
+    owner_id: int,
+    assignee_id: int | None,
+) -> None:
+    if assignee_id is None:
+        return
+
+    if assignee_id == owner_id:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="A task must be assigned to another user",
+        )
+
+    assignee = (
+        db.query(models.user)
+        .filter(models.user.id == assignee_id)
+        .first()
+    )
+    if assignee is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"User with id {assignee_id} not found",
+        )
+
+
+def _validate_task_update(update_data: dict) -> None:
+    for field in ("title", "completed"):
+        if field in update_data and update_data[field] is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"{field} cannot be null",
+            )
+
+
+def _invalidate_task_caches(
+    task_id: int,
+    user_ids: set[int | None],
+) -> None:
+    for user_id in user_ids - {None}:
+        delete_cached_task(user_id=user_id, task_id=task_id)
+        delete_cached_user(user_id)
+
+
 # ==========================================================
 # TASK SERVICES
 # ==========================================================
@@ -35,6 +83,7 @@ def create_task(
     db: Session,
     task_data: schemas.taskcreate,
     user_id: int,
+    is_admin: bool = False,
 ):
 
     # Check whether authenticated user exists
@@ -50,18 +99,31 @@ def create_task(
             detail=f"User with id {user_id} not found",
         )
 
+    if task_data.assignee_id is not None and not is_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only administrators can assign tasks",
+        )
+
+    _validate_assignee(db, user_id, task_data.assignee_id)
+
     # Create task object
     new_task = models.task(
         title=task_data.title,
         description=task_data.description,
+        deadline=task_data.deadline,
         owner_id=user_id,
+        assignee_id=task_data.assignee_id,
     )
 
     db.add(new_task)
     db.commit()
     db.refresh(new_task)
 
-    delete_cached_user(user_id)
+    _invalidate_task_caches(
+        task_id=new_task.id,
+        user_ids={user_id, new_task.assignee_id},
+    )
 
     logger.info(
         "Task created | task_id=%s | user_id=%s",
@@ -80,9 +142,17 @@ def get_tasks(
 
     query = db.query(models.task)
     if user_id is not None:
-        query = query.filter(models.task.owner_id == user_id)
+        query = query.filter(
+            or_(
+                models.task.owner_id == user_id,
+                models.task.assignee_id == user_id,
+            )
+        )
 
-    return query.all()
+    return query.order_by(
+        models.task.created_at.desc(),
+        models.task.id.desc(),
+    ).all()
 
 
 # GET TASK BY ID WITH REDIS CACHING
@@ -93,22 +163,14 @@ def get_task(
     user_id: int | None,
 ):  
 
-    if user_id is not None:
-        cached_task = get_cached_task(
-            user_id=user_id,
-            task_id=task_id,
-        )
-
-        if cached_task is not None:
-            logger.info(
-                "Returning task from Redis | task_id=%s",
-                task_id
-            )
-            return cached_task
-
     query = db.query(models.task).filter(models.task.id == task_id)
     if user_id is not None:
-        query = query.filter(models.task.owner_id == user_id)
+        query = query.filter(
+            or_(
+                models.task.owner_id == user_id,
+                models.task.assignee_id == user_id,
+            )
+        )
     task = query.first()
 
     # STEP 4: Check task exists
@@ -120,6 +182,18 @@ def get_task(
 
     if user_id is None:
         return task
+
+    cached_task = get_cached_task(
+        user_id=user_id,
+        task_id=task_id,
+    )
+
+    if cached_task is not None:
+        logger.info(
+            "Returning task from Redis | task_id=%s",
+            task_id,
+        )
+        return cached_task
 
     # STEP 5: Convert SQLAlchemy object to Pydantic
     task_response = schemas.taskresponse.model_validate(
@@ -147,6 +221,7 @@ def update_task(
     task_id: int,
     task_data: schemas.taskupdate,
     user_id: int,
+    is_admin: bool = False,
 ):
 
     db_task = (
@@ -164,24 +239,31 @@ def update_task(
             detail="Task Not Found",
         )
 
-    if task_data.title is not None:
-        db_task.title = task_data.title
+    update_data = task_data.model_dump(exclude_unset=True)
+    _validate_task_update(update_data)
+    if "assignee_id" in update_data:
+        if not is_admin:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only administrators can assign tasks",
+            )
+        _validate_assignee(db, user_id, update_data["assignee_id"])
 
-    if task_data.description is not None:
-        db_task.description = task_data.description
-
-    if task_data.completed is not None:
-        db_task.completed = task_data.completed
+    previous_assignee_id = db_task.assignee_id
+    for field, value in update_data.items():
+        setattr(db_task, field, value)
 
     db.commit()
     db.refresh(db_task)
 
-    # Invalidate Redis cache after successful update
-    delete_cached_task(
-        user_id=user_id,
+    _invalidate_task_caches(
         task_id=task_id,
+        user_ids={
+            user_id,
+            previous_assignee_id,
+            db_task.assignee_id,
+        },
     )
-    delete_cached_user(user_id)
 
     logger.info(
         "Task updated and cache invalidated | task_id=%s",
@@ -213,15 +295,11 @@ def delete_task(
             detail=f"Task with id {task_id} not found",
         )
 
+    user_ids = {db_task.owner_id, db_task.assignee_id}
     db.delete(db_task)
     db.commit()
 
-    # Delete task from Redis cache
-    delete_cached_task(
-        user_id=user_id,
-        task_id=task_id,
-    )
-    delete_cached_user(user_id)
+    _invalidate_task_caches(task_id=task_id, user_ids=user_ids)
 
     logger.info(
         "Task deleted and cache invalidated | task_id=%s",
@@ -237,13 +315,17 @@ def patch_task(
     task_id: int,
     task_data: schemas.taskupdate,
     user_id: int,
+    is_admin: bool = False,
 ):
 
     task = (
         db.query(models.task)
         .filter(
             models.task.id == task_id,
-            models.task.owner_id == user_id,
+            or_(
+                models.task.owner_id == user_id,
+                models.task.assignee_id == user_id,
+            ),
         )
         .first()
     )
@@ -256,6 +338,23 @@ def patch_task(
 
     # Get only fields explicitly sent by client
     update_data = task_data.model_dump(exclude_unset=True)
+    _validate_task_update(update_data)
+
+    is_owner = task.owner_id == user_id
+    if "assignee_id" in update_data and not is_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only administrators can assign tasks",
+        )
+    if not is_owner and set(update_data) - {"completed"}:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Assignees can only update task completion",
+        )
+
+    previous_assignee_id = task.assignee_id
+    if is_admin and "assignee_id" in update_data:
+        _validate_assignee(db, task.owner_id, update_data["assignee_id"])
 
     # Update provided fields
     for field, value in update_data.items():
@@ -264,12 +363,14 @@ def patch_task(
     db.commit()
     db.refresh(task)
 
-    # Invalidate Redis cache
-    delete_cached_task(
-        user_id=user_id,
+    _invalidate_task_caches(
         task_id=task_id,
+        user_ids={
+            task.owner_id,
+            previous_assignee_id,
+            task.assignee_id,
+        },
     )
-    delete_cached_user(user_id)
 
     logger.info(
         "Task patched and cache invalidated | task_id=%s",
@@ -277,6 +378,149 @@ def patch_task(
     )
 
     return task
+
+
+def get_admin_users(db: Session):
+    return db.query(models.user).order_by(models.user.name).all()
+
+
+def get_admin_tasks(db: Session, owner_id: int | None = None):
+    query = db.query(models.task).options(
+        joinedload(models.task.owner),
+        joinedload(models.task.assignee),
+    )
+    if owner_id is not None:
+        query = query.filter(models.task.owner_id == owner_id)
+
+    return query.order_by(
+        models.task.created_at.desc(),
+        models.task.id.desc(),
+    ).all()
+
+
+def update_team_leader_role(
+    db: Session,
+    user_id: int,
+    role: str,
+):
+    target_user = (
+        db.query(models.user)
+        .filter(models.user.id == user_id)
+        .first()
+    )
+    if target_user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"User with id {user_id} not found",
+        )
+
+    if target_user.is_super_admin:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The main administrator role cannot be changed",
+        )
+
+    is_team_leader = role == "team_leader"
+    target_user.is_admin = is_team_leader
+    target_user.is_team_leader = is_team_leader
+    db.commit()
+    db.refresh(target_user)
+    delete_cached_user(target_user.id)
+    return target_user
+
+
+def assign_admin_task(
+    db: Session,
+    task_id: int,
+    assignee_id: int | None,
+    owner_id: int | None = None,
+):
+    query = db.query(models.task).filter(models.task.id == task_id)
+    if owner_id is not None:
+        query = query.filter(models.task.owner_id == owner_id)
+    task = query.first()
+    if task is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Task with id {task_id} not found",
+        )
+
+    previous_assignee_id = task.assignee_id
+    if previous_assignee_id != assignee_id:
+        _validate_assignee(db, task.owner_id, assignee_id)
+        task.assignee_id = assignee_id
+        db.commit()
+        db.refresh(task)
+        _invalidate_task_caches(
+            task_id=task.id,
+            user_ids={
+                task.owner_id,
+                previous_assignee_id,
+                task.assignee_id,
+            },
+        )
+
+    return task, previous_assignee_id != task.assignee_id
+
+
+def delete_admin_task(
+    db: Session,
+    task_id: int,
+    owner_id: int | None = None,
+):
+    query = db.query(models.task).filter(models.task.id == task_id)
+    if owner_id is not None:
+        query = query.filter(models.task.owner_id == owner_id)
+    task = query.first()
+    if task is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Task with id {task_id} not found",
+        )
+
+    user_ids = {task.owner_id, task.assignee_id}
+    db.delete(task)
+    db.commit()
+    _invalidate_task_caches(task_id=task_id, user_ids=user_ids)
+    return {"message": "Task deleted successfully"}
+
+
+def create_admin_tasks_for_all(
+    db: Session,
+    task_data: schemas.admin_task_create_all,
+    owner_id: int,
+):
+    users = (
+        db.query(models.user)
+        .filter(models.user.id != owner_id)
+        .order_by(models.user.name)
+        .all()
+    )
+    if not users:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="There are no other users to assign this task to",
+        )
+
+    tasks = [
+        models.task(
+            title=task_data.title,
+            description=task_data.description,
+            deadline=task_data.deadline,
+            owner_id=owner_id,
+            assignee_id=assignee.id,
+        )
+        for assignee in users
+    ]
+    db.add_all(tasks)
+    db.commit()
+    for task in tasks:
+        db.refresh(task)
+        _invalidate_task_caches(
+            task_id=task.id,
+            user_ids={owner_id, task.assignee_id},
+        )
+    return tasks
 
 
 # ==========================================================
@@ -330,6 +574,22 @@ def get_users(db: Session):
     ]
     set_cached_users(user_responses)
     return user_responses
+
+
+def get_assignable_users(
+    db: Session,
+    current_user_id: int,
+):
+    users = (
+        db.query(models.user)
+        .filter(models.user.id != current_user_id)
+        .order_by(models.user.name)
+        .all()
+    )
+    return [
+        schemas.useroption.model_validate(user)
+        for user in users
+    ]
 
 
 # GET USER BY ID
@@ -405,10 +665,132 @@ def update_user(
     return db_user
 
 
+def update_profile(
+    db: Session,
+    user_id: int,
+    profile_data: schemas.profileupdate,
+):
+    user = db.query(models.user).filter(models.user.id == user_id).first()
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found",
+        )
+
+    existing_user = (
+        db.query(models.user)
+        .filter(
+            func.lower(models.user.email) == str(profile_data.email).lower(),
+            models.user.id != user_id,
+        )
+        .first()
+    )
+    if existing_user is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Email is already registered",
+        )
+
+    if user.email is None or user.email.lower() != str(profile_data.email).lower():
+        user.password_reset_token_hash = None
+        user.password_reset_expires_at = None
+    user.name = profile_data.name
+    user.email = str(profile_data.email)
+    user.bio = profile_data.bio
+    db.commit()
+    db.refresh(user)
+    delete_cached_user(user_id)
+    return user
+
+
+def change_password(
+    db: Session,
+    user_id: int,
+    password_data: schemas.passwordchange,
+):
+    user = db.query(models.user).filter(models.user.id == user_id).first()
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found",
+        )
+    if not verify_password(password_data.current_password, user.password):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Current password is incorrect",
+        )
+
+    user.password = hash_password(password_data.new_password)
+    user.password_reset_token_hash = None
+    user.password_reset_expires_at = None
+    db.commit()
+    delete_cached_user(user_id)
+    return {"message": "Password changed successfully"}
+
+
+def create_password_reset(
+    db: Session,
+    email: str,
+) -> tuple[str, str, str] | None:
+    user = (
+        db.query(models.user)
+        .filter(func.lower(models.user.email) == email.strip().lower())
+        .first()
+    )
+    if user is None or user.email is None:
+        return None
+
+    token = secrets.token_urlsafe(32)
+    user.password_reset_token_hash = hashlib.sha256(
+        token.encode("utf-8")
+    ).hexdigest()
+    user.password_reset_expires_at = datetime.now(timezone.utc) + timedelta(
+        minutes=30
+    )
+    db.commit()
+    return user.email, user.name, token
+
+
+def complete_password_reset(
+    db: Session,
+    token: str,
+    new_password: str,
+):
+    invalid_link = HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail="Password reset link is invalid or has expired",
+    )
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    user = (
+        db.query(models.user)
+        .filter(models.user.password_reset_token_hash == token_hash)
+        .first()
+    )
+    if user is None or user.password_reset_expires_at is None:
+        raise invalid_link
+
+    expires_at = user.password_reset_expires_at
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if expires_at <= datetime.now(timezone.utc):
+        user.password_reset_token_hash = None
+        user.password_reset_expires_at = None
+        db.commit()
+        raise invalid_link
+
+    user.password = hash_password(new_password)
+    user.password_reset_token_hash = None
+    user.password_reset_expires_at = None
+    db.commit()
+    delete_cached_user(user.id)
+    return {"message": "Password reset successfully"}
+
+
 # DELETE USER
 def delete_user(
     db: Session,
     user_id: int,
+    acting_admin_id: int,
 ):
 
     user = (
@@ -423,27 +805,59 @@ def delete_user(
             detail="User not found",
         )
 
-    task_count = (
-        db.query(models.task)
-        .filter(models.task.owner_id == user_id)
-        .count()
-    )
-
-    if task_count:
+    if user.is_super_admin or user.id == acting_admin_id:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=(
-                f"Cannot delete user with id {user_id} because they own "
-                f"{task_count} task(s). Delete or reassign those tasks first."
-            ),
+            detail="The main administrator account cannot be removed",
         )
+
+    acting_admin = (
+        db.query(models.user)
+        .filter(models.user.id == acting_admin_id)
+        .first()
+    )
+    if acting_admin is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Main administrator not found",
+        )
+
+    related_tasks = (
+        db.query(models.task)
+        .filter(
+            or_(
+                models.task.owner_id == user_id,
+                models.task.assignee_id == user_id,
+            )
+        )
+        .all()
+    )
+
+    for task in related_tasks:
+        if task.owner_id == user_id:
+            task.owner = acting_admin
+        if task.assignee_id == user_id:
+            task.assignee = None
 
     db.delete(user)
     db.commit()
 
+    for task in related_tasks:
+        _invalidate_task_caches(
+            task_id=task.id,
+            user_ids={
+                user_id,
+                acting_admin_id,
+                task.owner_id,
+                task.assignee_id,
+            },
+        )
     delete_cached_user(user_id)
 
-    return {"message": "User deleted successfully"}
+    return {
+        "message": "User deleted successfully",
+        "tasks_preserved": len(related_tasks),
+    }
 
 
 # ==========================================================

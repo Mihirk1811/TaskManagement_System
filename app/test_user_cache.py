@@ -1,4 +1,5 @@
 from app.cache import user_cache
+from redis.exceptions import TimeoutError
 
 
 class FakeRedis:
@@ -32,3 +33,24 @@ def test_user_cache_round_trip_and_invalidation(monkeypatch):
 
     assert user_cache.get_cached_user(7) is None
     assert user_cache.get_cached_users() is None
+
+
+def test_redis_timeout_skips_following_cache_commands(monkeypatch):
+    from app.cache import redis_client as redis_state
+
+    class UnavailableRedis:
+        def __init__(self):
+            self.delete_calls = 0
+
+        def delete(self, *keys):
+            self.delete_calls += 1
+            raise TimeoutError("Redis unavailable")
+
+    unavailable_redis = UnavailableRedis()
+    monkeypatch.setattr(user_cache, "redis_client", unavailable_redis)
+    monkeypatch.setattr(redis_state, "_redis_unavailable_until", 0.0)
+
+    user_cache.delete_cached_user(7)
+    user_cache.delete_cached_user(8)
+
+    assert unavailable_redis.delete_calls == 1

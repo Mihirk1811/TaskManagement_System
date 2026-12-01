@@ -15,5 +15,12 @@ celery_app.conf.update(
     result_serializer="json",
     timezone="Asia/Kolkata",
     enable_utc=True,
+    broker_connection_timeout=0.5,
+    broker_connection_max_retries=0,
+    broker_transport_options={
+        "socket_connect_timeout": 0.5,
+        "socket_timeout": 0.5,
+    },
+    task_publish_retry=False,
 )
 

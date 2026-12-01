@@ -3,7 +3,8 @@ from sqlalchemy.orm import Session
 
 from app import schemas, service
 from app.database import get_db
-from app.oauth2 import optional_oauth2_scheme, oauth2_scheme
+from app.oauth2 import get_current_user, oauth2_scheme
+from app.models import user
 
 
 router = APIRouter(
@@ -21,19 +22,18 @@ router = APIRouter(
     response_model=schemas.taskresponse,
     status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(oauth2_scheme)],
+    summary="Create a personal task",
 )
 def create_task(
     task: schemas.taskcreate,
-    request: Request,
+    current_user: user = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-
-    user_id = request.state.user_id
-
     return service.create_task(
         db=db,
         task_data=task,
-        user_id=user_id,
+        user_id=current_user.id,
+        is_admin=False,
     )
 
 
@@ -44,13 +44,13 @@ def create_task(
 @router.get(
     "/",
     response_model=list[schemas.taskresponse],
-    dependencies=[Depends(optional_oauth2_scheme)],
+    dependencies=[Depends(oauth2_scheme)],
 )
 def get_tasks(
     request: Request,
     db: Session = Depends(get_db),
 ):
-    user_id = getattr(request.state, "user_id", None)
+    user_id = request.state.user_id
 
     return service.get_tasks(
         db=db,
@@ -65,14 +65,14 @@ def get_tasks(
 @router.get(
     "/{task_id}",
     response_model=schemas.taskresponse,
-    dependencies=[Depends(optional_oauth2_scheme)],
+    dependencies=[Depends(oauth2_scheme)],
 )
 def get_task(
     task_id: int,
     request: Request,
     db: Session = Depends(get_db),
 ):
-    user_id = getattr(request.state, "user_id", None)
+    user_id = request.state.user_id
 
     return service.get_task(
         db=db,
@@ -93,17 +93,15 @@ def get_task(
 def update_task(
     task_id: int,
     task_data: schemas.taskupdate,
-    request: Request,
+    current_user: user = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-
-    user_id = request.state.user_id
-
     return service.update_task(
         db=db,
         task_id=task_id,
         task_data=task_data,
-        user_id=user_id,
+        user_id=current_user.id,
+        is_admin=False,
     )
 
 
@@ -115,21 +113,20 @@ def update_task(
     "/{task_id}",
     response_model=schemas.taskresponse,
     dependencies=[Depends(oauth2_scheme)],
+    summary="Update a task or mark an assigned task complete",
 )
 def patch_task(
     task_id: int,
     task_data: schemas.taskupdate,
-    request: Request,
+    current_user: user = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-
-    user_id = request.state.user_id
-
     return service.patch_task(
         db=db,
         task_id=task_id,
         task_data=task_data,
-        user_id=user_id,
+        user_id=current_user.id,
+        is_admin=False,
     )
 
 

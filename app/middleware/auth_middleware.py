@@ -13,6 +13,8 @@ PUBLIC_PATHS = {
     "/users/login",
     "/users/token",
     "/users/register",
+    "/users/forgot-password",
+    "/users/reset-password",
 }
 
 PUBLIC_GET_COLLECTIONS = {"/task", "/task/", "/users", "/users/"}

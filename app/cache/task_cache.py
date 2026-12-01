@@ -1,10 +1,8 @@
 import json
 import logging
 
-from redis.exceptions import RedisError
-
 from app.config import settings
-from .redis_client import redis_client
+from .redis_client import execute_cache_command, redis_client
 
 
 # Create logger to track Redis cache operations and errors
@@ -20,7 +18,11 @@ def get_cached_task(
     key = f"task:{user_id}:{task_id}"
 
     try:
-        cached_data = redis_client.get(key)
+        cached_data = execute_cache_command(
+            key,
+            "read",
+            lambda: redis_client.get(key),
+        )
         if cached_data is None:
             logger.info("CACHE MISS | key=%s", key)
             return None
@@ -33,8 +35,8 @@ def get_cached_task(
 
         return task
 
-    except (RedisError, ValueError, TypeError):
-        logger.exception("Redis cache read failed | key=%s", key)
+    except (ValueError, TypeError) as error:
+        logger.warning("Redis cache read failed | key=%s | error=%s", key, error)
         return None
 
 
@@ -47,14 +49,18 @@ def set_cached_task(
     key = f"task:{user_id}:{task_id}"
 
     try:
-        redis_client.setex(
-            key,
-            settings.REDIS_TTL,
-            json.dumps(task_data),
-        )
+        serialized_task = json.dumps(task_data)
+    except TypeError as error:
+        logger.warning("Redis cache write failed | key=%s | error=%s", key, error)
+        return
+
+    result = execute_cache_command(
+        key,
+        "write",
+        lambda: redis_client.setex(key, settings.REDIS_TTL, serialized_task),
+    )
+    if result is not None:
         logger.info("CACHE SET | key=%s", key)
-    except (RedisError, TypeError):
-        logger.exception("Redis cache write failed | key=%s", key)
 
 
 # Used to delete a specific task from Redis cache when the task is updated or deleted.
@@ -65,8 +71,10 @@ def delete_cached_task(
 ) -> None:
     key = f"task:{user_id}:{task_id}"
 
-    try:
-        redis_client.delete(key)
+    result = execute_cache_command(
+        key,
+        "deletion",
+        lambda: redis_client.delete(key),
+    )
+    if result is not None:
         logger.info("CACHE DELETE | key=%s", key)
-    except RedisError:
-        logger.exception("Redis cache deletion failed | key=%s", key)

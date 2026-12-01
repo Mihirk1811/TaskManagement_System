@@ -1,9 +1,10 @@
 from contextlib import asynccontextmanager
 import logging
-
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi import FastAPI
 from .database import Base, engine, verify_database_connection
-from .router import task,user
+from .config import settings
+from .router import admin, task, user
 from app.middleware.auth_middleware import (
     authentication_middleware,
 )
@@ -27,8 +28,17 @@ app = FastAPI(
 )
 
 app.middleware("http")(authentication_middleware)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[settings.FRONTEND_URL.rstrip("/")],
+    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 app.include_router(task.router)
 app.include_router(user.router)
+app.include_router(admin.router)
 
 @app.get("/")
 def root():

@@ -40,6 +40,7 @@ class Settings(BaseSettings):
     SMTP_PASSWORD: str
     SMTP_FROM_EMAIL: str
     SMTP_FROM_NAME: str = "Task Management App"
+    FRONTEND_URL: str = "http://localhost:5173"
 
     # Celery settings (local defaults; Docker overrides the host to `redis`)
     CELERY_BROKER_URL: str = "redis://localhost:6379/1"

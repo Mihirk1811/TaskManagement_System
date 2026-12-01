@@ -1,10 +1,8 @@
 import json
 import logging
 
-from redis.exceptions import RedisError
-
 from app.config import settings
-from .redis_client import redis_client
+from .redis_client import execute_cache_command, redis_client
 
 
 # Create logger to track Redis cache operations and errors
@@ -17,7 +15,11 @@ def get_cached_users() -> list[dict] | None:
     key = "users:all"
 
     try:
-        cached_data = redis_client.get(key)
+        cached_data = execute_cache_command(
+            key,
+            "read",
+            lambda: redis_client.get(key),
+        )
         if cached_data is None:
             logger.info("CACHE MISS | key=%s", key)
             return None
@@ -30,8 +32,8 @@ def get_cached_users() -> list[dict] | None:
         logger.info("CACHE HIT | key=%s", key)
         return users
 
-    except (RedisError, ValueError, TypeError):
-        logger.exception("Redis cache read failed | key=%s", key)
+    except (ValueError, TypeError) as error:
+        logger.warning("Redis cache read failed | key=%s | error=%s", key, error)
         return None
 
 
@@ -40,10 +42,18 @@ def set_cached_users(users: list[dict]) -> None:
     key = "users:all"
 
     try:
-        redis_client.setex(key, settings.REDIS_TTL, json.dumps(users))
+        serialized_users = json.dumps(users)
+    except TypeError as error:
+        logger.warning("Redis cache write failed | key=%s | error=%s", key, error)
+        return
+
+    result = execute_cache_command(
+        key,
+        "write",
+        lambda: redis_client.setex(key, settings.REDIS_TTL, serialized_users),
+    )
+    if result is not None:
         logger.info("CACHE SET | key=%s", key)
-    except (RedisError, TypeError):
-        logger.exception("Redis cache write failed | key=%s", key)
 
 
 # Used to get a specific user from Redis cache using user_id.
@@ -52,7 +62,11 @@ def get_cached_user(user_id: int) -> dict | None:
     key = f"user:{user_id}"
 
     try:
-        cached_data = redis_client.get(key)
+        cached_data = execute_cache_command(
+            key,
+            "read",
+            lambda: redis_client.get(key),
+        )
         if cached_data is None:
             logger.info("CACHE MISS | key=%s", key)
             return None
@@ -65,8 +79,8 @@ def get_cached_user(user_id: int) -> dict | None:
         logger.info("CACHE HIT | key=%s", key)
         return user
 
-    except (RedisError, ValueError, TypeError):
-        logger.exception("Redis cache read failed | key=%s", key)
+    except (ValueError, TypeError) as error:
+        logger.warning("Redis cache read failed | key=%s | error=%s", key, error)
         return None
 
 
@@ -75,10 +89,18 @@ def set_cached_user(user_id: int, user: dict) -> None:
     key = f"user:{user_id}"
 
     try:
-        redis_client.setex(key, settings.REDIS_TTL, json.dumps(user))
+        serialized_user = json.dumps(user)
+    except TypeError as error:
+        logger.warning("Redis cache write failed | key=%s | error=%s", key, error)
+        return
+
+    result = execute_cache_command(
+        key,
+        "write",
+        lambda: redis_client.setex(key, settings.REDIS_TTL, serialized_user),
+    )
+    if result is not None:
         logger.info("CACHE SET | key=%s", key)
-    except (RedisError, TypeError):
-        logger.exception("Redis cache write failed | key=%s", key)
 
 
 # Used to delete a specific user's cache and the all-users cache.
@@ -87,16 +109,14 @@ def delete_cached_user(user_id: int) -> None:
     user_key = f"user:{user_id}"
     users_key = "users:all"
 
-    try:
-        redis_client.delete(user_key, users_key)
+    result = execute_cache_command(
+        f"{user_key},{users_key}",
+        "deletion",
+        lambda: redis_client.delete(user_key, users_key),
+    )
+    if result is not None:
         logger.info(
             "CACHE DELETE | keys=%s,%s",
-            user_key,
-            users_key,
-        )
-    except RedisError:
-        logger.exception(
-            "Redis cache deletion failed | keys=%s,%s",
             user_key,
             users_key,
         )

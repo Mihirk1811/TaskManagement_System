@@ -94,3 +94,29 @@ def get_current_user(
         )
 
     return user
+
+
+def get_current_admin(
+    current_user: models.user = Depends(get_current_user),
+):
+    if not current_user.is_admin or (
+        not current_user.is_team_leader and not current_user.is_super_admin
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Team leader access is required",
+        )
+
+    return current_user
+
+
+def get_current_super_admin(
+    current_user: models.user = Depends(get_current_admin),
+):
+    if not current_user.is_super_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Manager administrator access is required",
+        )
+
+    return current_user

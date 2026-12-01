@@ -11,3 +11,6 @@ __pycache__/
 !.env.example
 .coverage
 htmlcov/
+Frontend/node_modules/
+Frontend/dist/
+tasks.db
