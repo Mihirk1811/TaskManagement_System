@@ -97,7 +97,12 @@ function Dashboard() {
   ).length;
   const pending = total - completed;
   const myTasks = tasks
-    .filter((task) => task.assignee_id === currentUser?.id)
+    .filter(
+      (task) =>
+        task.assignee_id === currentUser?.id ||
+        (task.owner_id === currentUser?.id &&
+          (task.assignee_id === null || task.assignee_id === undefined))
+    )
     .slice(0, 6);
   const teamTasks = tasks
     .filter(
@@ -152,7 +157,7 @@ function Dashboard() {
         tasks={myTasks}
         currentUser={currentUser}
         viewAllPath="/tasks"
-        emptyMessage="No tasks are assigned to you yet."
+        emptyMessage="No tasks have been created or assigned to you yet."
       />
 
       {isAdmin && (

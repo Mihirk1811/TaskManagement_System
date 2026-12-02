@@ -1,7 +1,8 @@
 from fastapi import APIRouter, Depends, Request, status
 from sqlalchemy.orm import Session
 
-from app import schemas, service
+from app import schemas
+from app import service
 from app.database import get_db
 from app.oauth2 import get_current_user, oauth2_scheme
 from app.models import user

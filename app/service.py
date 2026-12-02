@@ -7,7 +7,8 @@ from fastapi import HTTPException, status
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session, joinedload
 
-from . import models, schemas
+from . import schemas
+from . import models
 from .utils.password import hash_password, verify_password
 from .oauth2 import create_access_token
 

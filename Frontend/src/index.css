@@ -9,6 +9,7 @@
   --theme-border: #ded4ea;
   --theme-control: #fff;
   --theme-control-text: #281d3b;
+  --theme-focus: #5146e5;
   color: var(--theme-text);
   background: var(--theme-page);
   color-scheme: light;
@@ -48,6 +49,15 @@ a {
 
 a:hover {
   color: #3730a3;
+}
+
+:root a:focus-visible,
+:root button:focus-visible,
+:root input:focus-visible,
+:root textarea:focus-visible,
+:root select:focus-visible {
+  outline: 3px solid var(--theme-focus);
+  outline-offset: 3px;
 }
 
 .site-header {
@@ -1556,6 +1566,7 @@ button:disabled {
   --theme-border: #493654;
   --theme-control: #160f21;
   --theme-control-text: #f5edff;
+  --theme-focus: #a9a3ff;
   color-scheme: dark;
   color: var(--theme-text);
   background: var(--theme-page);
@@ -1864,7 +1875,7 @@ button:disabled {
 :root p:not(.error):not(.success-message):not(.eyebrow),
 :root .profile-trigger-role,
 :root .profile-trigger-chevron,
-:root .nav-links > a,
+:root .nav-links > a:not(.nav-create):not(.active):not(:hover),
 :root .theme-toggle,
 :root .profile-heading > div > p:last-child,
 :root .profile-card-heading > div > p,
@@ -1939,7 +1950,7 @@ button:disabled {
   color: var(--theme-text);
 }
 
-:root[data-theme="dark"] .nav-links > a,
+:root[data-theme="dark"] .nav-links > a:not(.nav-create):not(.active):not(:hover),
 :root[data-theme="dark"] .theme-toggle,
 :root[data-theme="dark"] .profile-trigger-role,
 :root[data-theme="dark"] .profile-trigger-chevron,

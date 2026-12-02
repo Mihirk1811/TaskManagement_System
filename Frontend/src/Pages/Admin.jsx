@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { getApiErrorMessage } from "../Services/api";
+import { getLocalDateInputValue } from "../Services/date";
 import {
   assignTask,
   createAssignedTask,
@@ -17,6 +18,7 @@ import ConfirmDialog from "../components/ConfirmDialog";
 function Admin() {
   const { currentUser } = useAuth();
   const { pathname, hash } = useLocation();
+  const minimumDeadline = getLocalDateInputValue();
   const showingTasks = pathname === "/admin/tasks";
   const [users, setUsers] = useState([]);
   const [tasks, setTasks] = useState([]);
@@ -354,6 +356,7 @@ function Admin() {
             Deadline
             <input
               type="date"
+              min={minimumDeadline}
               value={deadline}
               onChange={(event) => setDeadline(event.target.value)}
             />

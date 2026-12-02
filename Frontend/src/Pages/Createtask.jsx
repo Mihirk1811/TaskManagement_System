@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { createAssignedTask } from "../Services/adminservice";
 import { createTask } from "../Services/taskservice";
 import { getApiErrorMessage } from "../Services/api";
+import { getLocalDateInputValue } from "../Services/date";
 import { getAssignableUsers } from "../Services/userservice";
 import { useAuth } from "../context/Authcontext.js";
 
@@ -18,6 +19,7 @@ function CreateTask() {
   const [submitting, setSubmitting] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
+  const minimumDeadline = getLocalDateInputValue();
   const assigneesLoading = isAdmin && assigneeStatus === "idle";
   const requestedReturnTo = location.state?.from;
   const returnTo =
@@ -130,6 +132,7 @@ function CreateTask() {
         <input
           id="task-deadline"
           type="date"
+          min={minimumDeadline}
           value={deadline}
           onChange={(event) => setDeadline(event.target.value)}
         />

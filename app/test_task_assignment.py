@@ -5,17 +5,20 @@ import smtplib
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app import models, schemas, service
+from app import schemas
+from app import service
 from app.bootstrap_manager import bootstrap_manager
 from app.database import get_db
 from app.main import app
 from app.oauth2 import create_access_token
 from app.utils.password import hash_password, verify_password
 from app.tasks import email_tasks
+from app import models
 
 
 @pytest.fixture
@@ -132,6 +135,23 @@ def test_task_deadline_is_saved_returned_and_updated(db_session):
     )
 
     assert updated.deadline == date(2026, 12, 20)
+
+
+@pytest.mark.parametrize(
+    ("schema", "task_data"),
+    [
+        (schemas.taskcreate, {"title": "Past deadline"}),
+        (schemas.taskupdate, {}),
+        (
+            schemas.admin_task_create,
+            {"title": "Past deadline", "assignee_id": 2},
+        ),
+        (schemas.admin_task_create_all, {"title": "Past deadline"}),
+    ],
+)
+def test_task_schemas_reject_deadlines_in_the_past(schema, task_data):
+    with pytest.raises(ValidationError, match="Deadline cannot be in the past"):
+        schema(**task_data, deadline=date.today() - timedelta(days=1))
 
 
 def test_assignee_can_complete_but_cannot_edit_or_reassign(db_session):

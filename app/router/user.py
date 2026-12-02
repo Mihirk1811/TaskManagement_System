@@ -3,7 +3,9 @@ from fastapi import APIRouter, BackgroundTasks, Depends, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 
-from .. import models, schemas, service
+from .. import service
+from .. import models
+from .. import schemas
 from ..database import get_db
 from ..oauth2 import (
     get_current_admin,

@@ -1,13 +1,29 @@
-from typing import Literal
-
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 from datetime import date, datetime
+from typing import Annotated, Literal
+
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    field_validator,
+)
+
+
+def _validate_task_deadline(value: date | None) -> date | None:
+    if value is not None and value < date.today():
+        raise ValueError("Deadline cannot be in the past.")
+    return value
+
+
+TaskDeadline = Annotated[date | None, AfterValidator(_validate_task_deadline)]
 
 class taskcreate(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     title: str
     description: str|None=None
-    deadline: date|None=None
+    deadline: TaskDeadline = None
     owner_id:int|None=None
     assignee_id:int|None=None
 
@@ -49,7 +65,7 @@ class taskupdate(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     title: str|None=None
     description: str|None=None
-    deadline: date|None=None
+    deadline: TaskDeadline = None
     completed: bool|None=None
     assignee_id:int|None=None
 
@@ -57,14 +73,14 @@ class taskupdate(BaseModel):
 class admin_task_create(BaseModel):
     title: str
     description: str|None=None
-    deadline: date|None=None
+    deadline: TaskDeadline = None
     assignee_id: int
 
 
 class admin_task_create_all(BaseModel):
     title: str
     description: str|None=None
-    deadline: date|None=None
+    deadline: TaskDeadline = None
 
 
 class admin_task_assignment(BaseModel):

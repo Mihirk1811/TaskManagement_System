@@ -61,3 +61,7 @@ logs/
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+.env
+.env.*
+!.env.example

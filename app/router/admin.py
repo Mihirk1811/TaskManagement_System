@@ -1,10 +1,12 @@
 from fastapi import APIRouter, BackgroundTasks, Depends, status
 from sqlalchemy.orm import Session
 
-from app import models, schemas, service
+from app import schemas
+from app import service
 from app.database import get_db
 from app.oauth2 import get_current_admin, get_current_super_admin
 from app.tasks.email_tasks import queue_task_assignment_email
+from app import models
 
 
 router = APIRouter(

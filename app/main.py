@@ -4,10 +4,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi import FastAPI
 from .database import Base, engine, verify_database_connection
 from .config import settings
-from .router import admin, task, user
+from .router import admin
 from app.middleware.auth_middleware import (
     authentication_middleware,
 )
+
+from .router import task
+from .router import user
 
 logger = logging.getLogger(__name__)
 
