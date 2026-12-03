@@ -67,6 +67,10 @@ updated API. The Docker startup command runs migrations automatically; if a
 deployment overrides that command, run `alembic upgrade head` as a pre-deploy
 step.
 
+For Render Docker services, leave the Docker Command unset to use the Dockerfile
+startup command. It runs migrations before starting the API and binds to
+Render's `PORT` (defaulting to 8000 for local Docker).
+
 For a non-local deployment, set `VITE_API_URL` to the API's browser-accessible
 URL and `FRONTEND_URL` to the frontend's browser-accessible origin. Vite embeds
 `VITE_API_URL` during the frontend image build, so rebuild after changing it:
