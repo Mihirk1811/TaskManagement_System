@@ -1,17 +1,43 @@
 
-import { useEffect, useState } from "react";
-import { getTasks } from "../Services/taskservice";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { getTasks, patchTask } from "../Services/taskservice";
 import { Link } from "react-router-dom";
 import { getApiErrorMessage } from "../Services/api";
 import { useAuth } from "../context/Authcontext.js";
+import PriorityBadge from "../components/PriorityBadge";
 
-function TaskActivityPanel({
+const TaskActivityPanel = memo(function TaskActivityPanel({
   title,
   tasks,
   currentUser,
   viewAllPath,
   emptyMessage,
+  onToggleCompleted,
+  pendingTaskId,
 }) {
+  const [filter, setFilter] = useState("all");
+  const taskCounts = useMemo(
+    () => ({
+      all: tasks.length,
+      pending: tasks.filter((task) => !task.completed).length,
+      completed: tasks.filter((task) => task.completed).length,
+    }),
+    [tasks]
+  );
+  const filteredTasks = useMemo(
+    () =>
+      tasks.filter((task) => {
+        if (filter === "pending") {
+          return !task.completed;
+        }
+        if (filter === "completed") {
+          return task.completed;
+        }
+        return true;
+      }),
+    [filter, tasks]
+  );
+
   return (
     <section className="activity-panel" aria-label={title}>
       <div className="activity-heading">
@@ -21,11 +47,32 @@ function TaskActivityPanel({
         </div>
         <Link to={viewAllPath}>View all</Link>
       </div>
+      <div className="task-filter-tabs" role="group" aria-label={`${title} status filter`}>
+        {[
+          ["all", "All"],
+          ["pending", "Pending"],
+          ["completed", "Completed"],
+        ].map(([value, label]) => {
+          return (
+            <button
+              className={filter === value ? "is-selected" : ""}
+              type="button"
+              key={value}
+              aria-pressed={filter === value}
+              onClick={() => setFilter(value)}
+            >
+              {label} ({taskCounts[value]})
+            </button>
+          );
+        })}
+      </div>
       {tasks.length === 0 ? (
         <p className="empty-state">{emptyMessage}</p>
+      ) : filteredTasks.length === 0 ? (
+        <p className="empty-state">No {filter} tasks in this view.</p>
       ) : (
         <div className="activity-list">
-          {tasks.map((task) => {
+          {filteredTasks.map((task) => {
             const assigner =
               task.owner_id === currentUser?.id
                 ? `${currentUser.name} (you)`
@@ -37,20 +84,38 @@ function TaskActivityPanel({
 
             return (
               <article className="activity-item" key={task.id}>
-                <span className="activity-marker" aria-hidden="true">T</span>
+                <button
+                  className={`task-checkbox${task.completed ? " is-checked" : ""}`}
+                  type="button"
+                  aria-label={task.completed ? `Reopen ${task.title}` : `Mark ${task.title} complete`}
+                  aria-pressed={task.completed}
+                  disabled={pendingTaskId === task.id}
+                  onClick={() => onToggleCompleted(task)}
+                >
+                  {task.completed && (
+                    <svg viewBox="0 0 16 16" aria-hidden="true">
+                      <path d="m3 8 3.2 3.2L13 4.5" />
+                    </svg>
+                  )}
+                </button>
                 <div className="activity-details">
                   <h3>{task.title}</h3>
-                  <p>
+                  {task.description && <p>{task.description}</p>}
+                  <p className="activity-assignment">
                     {task.assignee_id
-                      ? `${assigner} assigned this task to ${recipient}.`
+                      ? `${assigner} assigned to ${recipient}.`
                       : `Created by ${assigner}; not assigned yet.`}
                   </p>
                 </div>
-                <span
-                  className={`task-status${task.completed ? " is-complete" : ""}`}
-                >
-                  {task.completed ? "Completed" : "Pending"}
-                </span>
+                <div className="activity-meta">
+                  <PriorityBadge priority={task.priority} />
+                  {task.deadline && (
+                    <span className="activity-deadline">{task.deadline}</span>
+                  )}
+                  <span className={`task-status${task.completed ? " is-complete" : ""}`}>
+                    {task.completed ? "Completed" : "Pending"}
+                  </span>
+                </div>
               </article>
             );
           })}
@@ -58,7 +123,7 @@ function TaskActivityPanel({
       )}
     </section>
   );
-}
+});
 
 function Dashboard() {
   const { currentUser, isAdmin } = useAuth();
@@ -70,6 +135,7 @@ function Dashboard() {
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [pendingTaskId, setPendingTaskId] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -107,31 +173,64 @@ function Dashboard() {
     };
   }, [isAdmin]);
 
+  const handleToggleCompleted = useCallback(async (task) => {
+    setError("");
+    setPendingTaskId(task.id);
+    try {
+      const updatedTask = await patchTask(task.id, {
+        completed: !task.completed,
+      });
+      setTasks((previousTasks) =>
+        previousTasks.map((item) => item.id === task.id ? updatedTask : item)
+      );
+      setTaskSummary((previousSummary) => {
+        const completedDelta = updatedTask.completed ? 1 : -1;
+        return {
+          ...previousSummary,
+          completed: previousSummary.completed + completedDelta,
+          pending: previousSummary.pending - completedDelta,
+        };
+      });
+    } catch (requestError) {
+      setError(getApiErrorMessage(requestError, "Unable to update task"));
+    } finally {
+      setPendingTaskId(null);
+    }
+  }, []);
+
   const { total, completed, pending } = taskSummary;
-  const myTasks = tasks
-    .filter(
-      (task) =>
-        task.assignee_id === currentUser?.id ||
-        (task.owner_id === currentUser?.id &&
-          (task.assignee_id === null || task.assignee_id === undefined))
-    )
-    .slice(0, 6);
-  const teamTasks = tasks
-    .filter(
-      (task) =>
-        task.owner_id === currentUser?.id &&
-        task.assignee_id !== null &&
-        task.assignee_id !== undefined &&
-        task.assignee_id !== currentUser?.id
-    )
-    .slice(0, 6);
+  const myTasks = useMemo(
+    () =>
+      tasks
+        .filter(
+          (task) =>
+            task.assignee_id === currentUser?.id ||
+            (task.owner_id === currentUser?.id &&
+              (task.assignee_id === null || task.assignee_id === undefined))
+        )
+        .slice(0, 6),
+    [tasks, currentUser?.id]
+  );
+  const teamTasks = useMemo(
+    () =>
+      tasks
+        .filter(
+          (task) =>
+            task.owner_id === currentUser?.id &&
+            task.assignee_id !== null &&
+            task.assignee_id !== undefined &&
+            task.assignee_id !== currentUser?.id
+        )
+        .slice(0, 6),
+    [tasks, currentUser?.id]
+  );
 
   return (
     <div className="dashboard">
       <div className="dashboard-heading">
         <div>
-          <h1>Task dashboard</h1>
-          <p>Keep track of work you own and tasks assigned to you.</p>
+          <h1>Welcome back, {currentUser?.name || "there"}!</h1>
+          <p>Here are your tasks for today.</p>
         </div>
         <Link
           className="dashboard-action"
@@ -148,18 +247,27 @@ function Dashboard() {
       <div className="stats">
 
         <div className="stat-card">
-          <h3>Total Tasks</h3>
-          <h2>{total}</h2>
+          <span className="stat-card-icon total-icon" aria-hidden="true">✓</span>
+          <div>
+            <h3>Total Tasks</h3>
+            <h2>{total}</h2>
+          </div>
         </div>
 
         <div className="stat-card">
-          <h3>Completed Tasks</h3>
-          <h2>{completed}</h2>
+          <span className="stat-card-icon pending-icon" aria-hidden="true">◷</span>
+          <div>
+            <h3>Pending Tasks</h3>
+            <h2>{pending}</h2>
+          </div>
         </div>
 
         <div className="stat-card">
-          <h3>Pending Tasks</h3>
-          <h2>{pending}</h2>
+          <span className="stat-card-icon completed-icon" aria-hidden="true">✓</span>
+          <div>
+            <h3>Completed Tasks</h3>
+            <h2>{completed}</h2>
+          </div>
         </div>
 
       </div>
@@ -170,6 +278,8 @@ function Dashboard() {
         currentUser={currentUser}
         viewAllPath="/tasks"
         emptyMessage="No tasks have been created or assigned to you yet."
+        onToggleCompleted={handleToggleCompleted}
+        pendingTaskId={myTasks.some((task) => task.id === pendingTaskId) ? pendingTaskId : null}
       />
 
       {isAdmin && (
@@ -179,6 +289,8 @@ function Dashboard() {
           currentUser={currentUser}
           viewAllPath="/admin/tasks#all-tasks"
           emptyMessage="You haven't assigned any tasks to teammates yet."
+          onToggleCompleted={handleToggleCompleted}
+          pendingTaskId={teamTasks.some((task) => task.id === pendingTaskId) ? pendingTaskId : null}
         />
       )}
 

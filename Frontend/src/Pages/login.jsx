@@ -10,6 +10,8 @@ import { getCurrentUser } from "../Services/userservice";
 function Login({ adminOnly = false }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [rememberMe, setRememberMe] = useState(false);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -28,7 +30,7 @@ function Login({ adminOnly = false }) {
         password,
       });
 
-      login(data.access_token);
+      login(data.access_token, rememberMe);
       const user = await getCurrentUser();
 
       if (adminOnly) {
@@ -39,9 +41,7 @@ function Login({ adminOnly = false }) {
         }
       }
       navigate(
-        ["team_leader", "super_admin"].includes(user.role)
-          ? "/admin"
-          : "/dashboard",
+        user.role === "super_admin" ? "/admin" : "/dashboard",
         { replace: true }
       );
 
@@ -54,86 +54,108 @@ function Login({ adminOnly = false }) {
   };
 
   return (
-    <div className="login-container">
-
-      <form onSubmit={handleLogin} className="login-form">
-
-        <div className="login-heading-row">
-          <div>
-            <h1>{adminOnly ? "Admin sign in" : "Welcome back"}</h1>
-            <p>
-              {adminOnly
-                ? "Sign in as the main administrator or a team leader."
-                : "Log in to your Taskflow account."}
-            </p>
-          </div>
-          {adminOnly ? (
-            <Link className="admin-login-icon" to="/login" aria-label="User login">
-              ←
-            </Link>
-          ) : (
-            <Link
-              className="admin-login-icon"
-              to="/admin/login"
-              aria-label="Administrator login"
-              title="Administrator login"
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M12 3 19 6v5c0 4.5-2.8 8-7 10-4.2-2-7-5.5-7-10V6l7-3Z" />
-                <path d="m9 12 2 2 4-4" />
-              </svg>
-            </Link>
-          )}
-        </div>
+    <main className="login-container auth-screen">
+      <form onSubmit={handleLogin} className="login-form auth-card">
+        <header className="auth-heading">
+          <h1>{adminOnly ? "Admin sign in" : "Welcome back"}</h1>
+          <p>
+            {adminOnly
+              ? "Sign in as the main administrator or a team leader."
+              : "Sign in to your account"}
+          </p>
+        </header>
         {location.state?.registered && (
-          <p className="success-message" role="status">
+          <p className="success-message auth-message" role="status">
             Account created. You can now log in.
           </p>
         )}
         {location.state?.passwordReset && (
-          <p className="success-message" role="status">
+          <p className="success-message auth-message" role="status">
             Password reset. You can now log in with your new password.
           </p>
         )}
 
-        <label htmlFor="login-email">Email</label>
-        <input
-          id="login-email"
-          type="email"
-          autoComplete="email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          required
-        />
+        <label htmlFor="login-email">Email address</label>
+        <div className="auth-input-shell">
+          <svg className="auth-input-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3.5" y="5" width="17" height="14" rx="2" />
+            <path d="m4.5 7 7.5 6 7.5-6" />
+          </svg>
+          <input
+            id="login-email"
+            className="auth-input"
+            type="email"
+            autoComplete="email"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            required
+          />
+        </div>
 
         <label htmlFor="login-password">Password</label>
-        <input
-          id="login-password"
-          type="password"
-          autoComplete="current-password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          required
-        />
+        <div className="auth-input-shell">
+          <svg className="auth-input-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="4" y="10" width="16" height="11" rx="2" />
+            <path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3" />
+          </svg>
+          <input
+            id="login-password"
+            className="auth-input"
+            type={showPassword ? "text" : "password"}
+            autoComplete="current-password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            required
+          />
+          <button
+            className="auth-password-toggle"
+            type="button"
+            aria-label={showPassword ? "Hide password" : "Show password"}
+            aria-pressed={showPassword}
+            onClick={() => setShowPassword((visible) => !visible)}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M2.5 12s3.2-5 9.5-5 9.5 5 9.5 5-3.2 5-9.5 5-9.5-5-9.5-5Z" />
+              <circle cx="12" cy="12" r="2.3" />
+              {showPassword && <path d="m4 4 16 16" />}
+            </svg>
+          </button>
+        </div>
 
-        <p className="login-forgot-link">
+        <div className="auth-options">
+          <label className="auth-remember">
+            <input
+              type="checkbox"
+              checked={rememberMe}
+              onChange={(event) => setRememberMe(event.target.checked)}
+            />
+            <span className="auth-checkbox-box" aria-hidden="true" />
+            <span>Remember me</span>
+          </label>
           <Link to="/forgot-password">Forgot password?</Link>
-        </p>
+        </div>
 
         {error && <p className="error" role="alert">{error}</p>}
 
         <button type="submit" disabled={submitting} aria-busy={submitting}>
-          {submitting ? "Signing in..." : "Login"}
+          {submitting ? "Signing in..." : "Sign in"}
         </button>
 
-        <p>
-          Don't have an account?
-          <Link to="/register"> Register</Link>
-        </p>
-
+        <footer className="auth-footer">
+          {adminOnly ? (
+            <p>
+              Return to <Link to="/login">user sign in</Link>
+            </p>
+          ) : (
+            <>
+              <p>
+                New here? <Link to="/register">Create an account</Link>
+              </p>
+            </>
+          )}
+        </footer>
       </form>
-
-    </div>
+    </main>
   );
 }
 

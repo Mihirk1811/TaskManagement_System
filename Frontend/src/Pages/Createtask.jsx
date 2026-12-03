@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { createAssignedTask } from "../Services/adminservice";
+import {
+  createAssignedTask,
+  createTaskForAllUsers,
+} from "../Services/adminservice";
 import { createTask } from "../Services/taskservice";
 import { getApiErrorMessage } from "../Services/api";
 import { getLocalDateInputValue } from "../Services/date";
@@ -8,10 +11,11 @@ import { getAssignableUsers } from "../Services/userservice";
 import { useAuth } from "../context/Authcontext.js";
 
 function CreateTask() {
-  const { isAdmin } = useAuth();
+  const { currentUser, isAdmin } = useAuth();
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [deadline, setDeadline] = useState("");
+  const [priority, setPriority] = useState("medium");
   const [assigneeId, setAssigneeId] = useState("");
   const [assignees, setAssignees] = useState([]);
   const [assigneeStatus, setAssigneeStatus] = useState("idle");
@@ -62,7 +66,14 @@ function CreateTask() {
     setError("");
 
     if (isAdmin && !assigneeId) {
-      setError("Choose a team member to assign this task to.");
+      setError("Choose a team member, yourself, or everyone.");
+      return;
+    }
+
+    const assignedUserId =
+      assigneeId === "me" ? currentUser?.id : Number(assigneeId);
+    if (isAdmin && assigneeId !== "all" && !assignedUserId) {
+      setError("Unable to identify the selected assignee. Please try again.");
       return;
     }
 
@@ -73,13 +84,18 @@ function CreateTask() {
         title,
         description: description || null,
         deadline: deadline || null,
+        priority,
       };
 
       if (isAdmin) {
-        await createAssignedTask({
-          ...taskData,
-          assignee_id: Number(assigneeId),
-        });
+        if (assigneeId === "all") {
+          await createTaskForAllUsers(taskData);
+        } else {
+          await createAssignedTask({
+            ...taskData,
+            assignee_id: assignedUserId,
+          });
+        }
       } else {
         await createTask(taskData);
       }
@@ -107,7 +123,7 @@ function CreateTask() {
         <h1>Create a task</h1>
         <p>
           {isAdmin
-            ? "Create a task and assign it to a team member."
+            ? "Create a task and assign it to yourself or your team."
             : "Add a task to your list."}
         </p>
 
@@ -137,6 +153,17 @@ function CreateTask() {
           onChange={(event) => setDeadline(event.target.value)}
         />
 
+        <label htmlFor="task-priority">Priority</label>
+        <select
+          id="task-priority"
+          value={priority}
+          onChange={(event) => setPriority(event.target.value)}
+        >
+          <option value="low">Low</option>
+          <option value="medium">Medium</option>
+          <option value="high">High</option>
+        </select>
+
         {isAdmin && (
           <>
             <label htmlFor="task-assignee">Assign to</label>
@@ -144,14 +171,16 @@ function CreateTask() {
               id="task-assignee"
               value={assigneeId}
               onChange={(event) => setAssigneeId(event.target.value)}
-              disabled={assigneesLoading || assignees.length === 0}
+              disabled={assigneesLoading}
               required
             >
               <option value="">
                 {assigneesLoading
                   ? "Loading team members..."
-                  : "Select a team member"}
+                  : "Choose who should get the task"}
               </option>
+              <option value="me">Me (you)</option>
+              <option value="all">Everyone else (one copy per person)</option>
               {assignees.map((user) => (
                 <option key={user.id} value={user.id}>
                   {user.name}
@@ -160,7 +189,8 @@ function CreateTask() {
             </select>
             {!assigneesLoading && assignees.length === 0 && !error && (
               <p className="form-hint">
-                No team members are available to assign this task to.
+                No other team members are available. You can still assign this
+                task to yourself.
               </p>
             )}
           </>
@@ -172,7 +202,7 @@ function CreateTask() {
           type="submit"
           disabled={
             submitting ||
-            (isAdmin && (assigneesLoading || assignees.length === 0))
+            (isAdmin && assigneesLoading)
           }
           aria-busy={submitting}
         >

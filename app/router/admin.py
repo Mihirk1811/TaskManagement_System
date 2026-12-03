@@ -68,6 +68,7 @@ def create_assigned_task(
             title=task_data.title,
             description=task_data.description,
             deadline=task_data.deadline,
+            priority=task_data.priority,
             assignee_id=task_data.assignee_id,
         ),
         user_id=current_admin.id,

@@ -10,6 +10,7 @@ import {
 import { getCurrentUser } from "../Services/userservice";
 import { getApiErrorMessage } from "../Services/api";
 import Pagination from "../components/Pagination";
+import PriorityBadge from "../components/PriorityBadge";
 
 function Tasks() {
   const [page, setPage] = useState(1);
@@ -67,7 +68,7 @@ function Tasks() {
     let cancelled = false;
 
     Promise.all([
-      getTasks({ page, scope: "assigned_to_me" }),
+      getTasks({ page, scope: "dashboard_mine" }),
       getCurrentUser(),
     ])
       .then(([data, currentUser]) => {
@@ -103,14 +104,14 @@ function Tasks() {
     <div className="tasks-container">
 
       <h1>My Tasks</h1>
-      <Link to="/create-task" state={{ from: "/tasks" }}>
+      <Link className="dashboard-action" to="/create-task" state={{ from: "/tasks" }}>
         Create task
       </Link>
 
       {error && <p className="error" role="alert">{error}</p>}
 
       {tasks.length === 0 ? (
-        <p>No tasks are assigned to you yet.</p>
+        <p>No tasks yet.</p>
       ) : (
 
         <div className="task-list">
@@ -120,6 +121,7 @@ function Tasks() {
             <div className="task-card" key={task.id}>
 
               <h3>{task.title}</h3>
+              <PriorityBadge priority={task.priority} />
 
               <p>{task.description}</p>
               {task.deadline && <p>Deadline: {task.deadline}</p>}

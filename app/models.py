@@ -21,11 +21,23 @@ ROLE_SUPER_ADMIN = "super_admin"
 
 class Task(Base):
     __tablename__ = 'tasks'
+    __table_args__ = (
+        CheckConstraint(
+            "priority IN ('low', 'medium', 'high')",
+            name="ck_tasks_priority",
+        ),
+    )
 
     id = Column(Integer, primary_key=True, index=True, nullable=False)
     title = Column(String, nullable=False)
     description = Column(String, nullable=True)
     deadline = Column(Date, nullable=True)
+    priority = Column(
+        String(16),
+        nullable=False,
+        default="medium",
+        server_default="medium",
+    )
     completed = Column(Boolean, default=False, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     owner_id=Column(Integer,ForeignKey('users.id'),nullable=False)

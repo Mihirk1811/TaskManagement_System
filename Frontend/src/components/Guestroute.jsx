@@ -5,7 +5,7 @@ import AuthError from "./Autherror";
 function GuestRoute({ children }) {
   const {
     isAuthenticated,
-    isAdmin,
+    currentUser,
     userError,
     userLoading,
     logout,
@@ -27,7 +27,12 @@ function GuestRoute({ children }) {
   }
 
   if (isAuthenticated) {
-    return <Navigate to={isAdmin ? "/admin" : "/dashboard"} replace />;
+    return (
+      <Navigate
+        to={currentUser?.role === "super_admin" ? "/admin" : "/dashboard"}
+        replace
+      />
+    );
   }
 
   return children;

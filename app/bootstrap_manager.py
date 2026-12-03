@@ -1,9 +1,11 @@
 import logging
 import os
 
+from dotenv import load_dotenv
 from sqlalchemy.orm import Session
 
 from app.cache.user_cache import delete_cached_user
+from app.config import PROJECT_ROOT
 from app.database import SessionLocal
 from app.models import ROLE_SUPER_ADMIN, User
 from app.utils.password import hash_password
@@ -35,6 +37,7 @@ def bootstrap_manager(db: Session, email: str, password: str) -> User:
 
 
 def main() -> None:
+    load_dotenv(PROJECT_ROOT / ".env")
     email = os.environ.get("TASK_MANAGER_EMAIL")
     password = os.environ.get("TASK_MANAGER_PASSWORD")
     if not email or not password:

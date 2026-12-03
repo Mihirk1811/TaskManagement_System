@@ -5,6 +5,7 @@ import pytest
 from fastapi import HTTPException
 from pydantic import ValidationError
 
+import app.bootstrap_manager as bootstrap_manager_module
 from app import schemas
 from app import service
 from app.bootstrap_manager import bootstrap_manager
@@ -32,20 +33,24 @@ def test_assigned_task_is_visible_to_creator_and_assignee(db_session):
     assert schemas.TaskResponse.model_validate(task).assignee.name == "User 2"
 
 
-def test_task_cannot_be_assigned_to_missing_user_or_creator(db_session):
-    for assignee_id, expected_status in ((99, 404), (1, 422)):
-        with pytest.raises(HTTPException) as error:
-            service.create_task(
-                db_session,
-                schemas.TaskCreate(
-                    title="Review",
-                    assignee_id=assignee_id,
-                ),
-                user_id=1,
-                is_admin=True,
-            )
+def test_task_can_be_assigned_to_creator_but_not_missing_user(db_session):
+    with pytest.raises(HTTPException) as error:
+        service.create_task(
+            db_session,
+            schemas.TaskCreate(title="Review", assignee_id=99),
+            user_id=1,
+            is_admin=True,
+        )
+    assert error.value.status_code == 404
 
-        assert error.value.status_code == expected_status
+    self_assigned_task = service.create_task(
+        db_session,
+        schemas.TaskCreate(title="Personal assignment", assignee_id=1),
+        user_id=1,
+        is_admin=True,
+    )
+    assert self_assigned_task.owner_id == 1
+    assert self_assigned_task.assignee_id == 1
 
 
 def test_task_deadline_is_saved_returned_and_updated(db_session):
@@ -69,6 +74,29 @@ def test_task_deadline_is_saved_returned_and_updated(db_session):
     )
 
     assert updated.deadline == date(2026, 12, 20)
+
+
+def test_task_priority_defaults_to_medium_and_can_be_updated(db_session):
+    task = service.create_task(
+        db_session,
+        schemas.TaskCreate(title="Prioritized task"),
+        user_id=1,
+    )
+
+    assert task.priority == "medium"
+    assert schemas.TaskResponse.model_validate(task).priority == "medium"
+
+    updated = service.patch_task(
+        db_session,
+        task.id,
+        schemas.TaskUpdate(priority="high"),
+        user_id=1,
+    )
+
+    assert updated.priority == "high"
+    assert schemas.TaskResponse.model_validate(updated).priority == "high"
+    with pytest.raises(ValidationError):
+        schemas.TaskCreate(title="Invalid priority", priority="urgent")
 
 
 @pytest.mark.parametrize(
@@ -296,6 +324,83 @@ def test_task_pagination_scope_filters_before_counting(api_client, db_session):
     assert response.json()["items"][0]["id"] == task.id
 
 
+def test_assigned_by_me_excludes_tasks_assigned_to_self(api_client, db_session):
+    self_assigned_task = service.create_task(
+        db_session,
+        schemas.TaskCreate(title="Self-assigned", assignee_id=1),
+        user_id=1,
+        is_admin=True,
+    )
+    assigned_to_teammate = service.create_task(
+        db_session,
+        schemas.TaskCreate(title="Assigned to teammate", assignee_id=2),
+        user_id=1,
+        is_admin=True,
+    )
+    headers = {
+        "Authorization": f"Bearer {create_access_token({'user_id': 1})}"
+    }
+
+    assigned_response = api_client.get(
+        "/task/?scope=assigned_by_me",
+        headers=headers,
+    )
+    my_tasks_response = api_client.get(
+        "/task/?scope=dashboard_mine",
+        headers=headers,
+    )
+
+    assert assigned_response.status_code == 200
+    assert [task["id"] for task in assigned_response.json()["items"]] == [
+        assigned_to_teammate.id
+    ]
+    assert my_tasks_response.status_code == 200
+    assert self_assigned_task.id in {
+        task["id"] for task in my_tasks_response.json()["items"]
+    }
+
+
+def test_my_tasks_endpoint_includes_personal_and_assigned_tasks(
+    api_client,
+    db_session,
+):
+    assigned_to_user = service.create_task(
+        db_session,
+        schemas.TaskCreate(title="Assigned to user 2", assignee_id=2),
+        user_id=1,
+        is_admin=True,
+    )
+    personal_task = service.create_task(
+        db_session,
+        schemas.TaskCreate(title="User 2 personal task"),
+        user_id=2,
+    )
+    assigned_by_user = service.create_task(
+        db_session,
+        schemas.TaskCreate(title="Assigned by user 2", assignee_id=3),
+        user_id=2,
+        is_admin=True,
+    )
+    service.create_task(
+        db_session,
+        schemas.TaskCreate(title="Another user's personal task"),
+        user_id=3,
+    )
+
+    response = api_client.get(
+        "/task/?scope=dashboard_mine",
+        headers={
+            "Authorization": f"Bearer {create_access_token({'user_id': 2})}"
+        },
+    )
+
+    assert response.status_code == 200
+    assert {task["id"] for task in response.json()["items"]} == {
+        assigned_to_user.id,
+        personal_task.id,
+    }
+
+
 def test_deleted_user_token_is_rejected_by_task_and_user_routes(
     api_client,
     db_session,
@@ -378,6 +483,7 @@ def test_admin_bulk_assigns_to_every_other_user_and_notifies_them(
             "title": "Team review",
             "description": "Review the launch plan",
             "deadline": "2026-12-15",
+            "priority": "high",
         },
     )
 
@@ -385,6 +491,7 @@ def test_admin_bulk_assigns_to_every_other_user_and_notifies_them(
     tasks = response.json()
     assert {task["assignee_id"] for task in tasks} == {2, 3}
     assert {task["deadline"] for task in tasks} == {"2026-12-15"}
+    assert {task["priority"] for task in tasks} == {"high"}
     assert {notification["recipient_email"] for notification in notifications} == {
         "user2@example.com",
         "user3@example.com",
@@ -662,6 +769,39 @@ def test_manager_bootstrap_promotes_existing_user_without_losing_tasks(
     assert manager.role == models.ROLE_SUPER_ADMIN
     assert verify_password("new-secure-password", manager.password)
     assert db_session.query(models.Task).filter_by(id=task.id).one()
+
+
+def test_manager_bootstrap_cli_reads_credentials_from_project_env(
+    tmp_path,
+    monkeypatch,
+):
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "TASK_MANAGER_EMAIL=manager@example.com\n"
+        "TASK_MANAGER_PASSWORD=temporary-test-password\n",
+        encoding="utf-8",
+    )
+    manager = type("Manager", (), {"id": 7})()
+    database = type("Database", (), {"close": lambda self: None})()
+    captured = {}
+
+    def fake_bootstrap(db, email, password):
+        captured.update(db=db, email=email, password=password)
+        return manager
+
+    monkeypatch.setattr(bootstrap_manager_module, "PROJECT_ROOT", tmp_path)
+    monkeypatch.setattr(bootstrap_manager_module, "SessionLocal", lambda: database)
+    monkeypatch.setattr(bootstrap_manager_module, "bootstrap_manager", fake_bootstrap)
+    monkeypatch.delenv("TASK_MANAGER_EMAIL", raising=False)
+    monkeypatch.delenv("TASK_MANAGER_PASSWORD", raising=False)
+
+    bootstrap_manager_module.main()
+
+    assert captured == {
+        "db": database,
+        "email": "manager@example.com",
+        "password": "temporary-test-password",
+    }
 
 
 def test_registration_queues_welcome_email_with_celery(

@@ -21,6 +21,7 @@ function Navbar() {
   const isGuestPage = ["/login", "/admin/login", "/register"].includes(
     location.pathname
   );
+  const hideOnAuthPage = isGuestPage;
   const showAuthenticatedLinks =
     isAuthenticated && !isGuestPage && !userLoading && !userError;
   const createTaskReturnTo =
@@ -35,7 +36,7 @@ function Navbar() {
       ? "Team leader"
       : "Member";
   const brandDestination = showAuthenticatedLinks
-    ? isAdmin
+    ? currentUser?.role === "super_admin"
       ? "/admin"
       : "/dashboard"
     : "/login";
@@ -79,6 +80,10 @@ function Navbar() {
     setProfileMenuOpen(false);
   };
 
+  if (hideOnAuthPage) {
+    return null;
+  }
+
   return (
     <header className={`site-header${isAuthenticated ? " app-sidebar" : ""}`}>
       <nav
@@ -97,6 +102,16 @@ function Navbar() {
         <div className="nav-links">
           {showAuthenticatedLinks ? (
             <>
+              <NavLink
+                className="nav-create"
+                to="/create-task"
+                state={{ from: createTaskReturnTo }}
+                aria-label="Create task"
+                title="Create task"
+                data-tooltip="Create task"
+              >
+                <span className="nav-create-icon" aria-hidden="true">+</span>
+              </NavLink>
               <NavLink to="/dashboard" aria-label="Dashboard" title="Dashboard">
                 <span className="nav-short" aria-hidden="true">D</span>
                 <span className="nav-label">Dashboard</span>
@@ -121,23 +136,11 @@ function Navbar() {
                   </NavLink>
                 </>
               )}
-              <NavLink
-                className="nav-create"
-                to="/create-task"
-                state={{ from: createTaskReturnTo }}
-                aria-label="New task"
-                title="New task"
-              >
-                <span className="nav-short" aria-hidden="true">+</span>
-                <span className="nav-label">+ New task</span>
-              </NavLink>
             </>
           ) : !isAuthenticated ? (
             <>
               <NavLink to="/login">Log in</NavLink>
-              <NavLink className="nav-create" to="/register">
-                Create account
-              </NavLink>
+              <NavLink to="/register">Create account</NavLink>
             </>
           ) : null}
         </div>

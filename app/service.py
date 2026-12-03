@@ -38,12 +38,6 @@ def _validate_assignee(
     if assignee_id is None:
         return
 
-    if assignee_id == owner_id:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="A task must be assigned to another user",
-        )
-
     assignee = (
         db.query(models.User)
         .filter(models.User.id == assignee_id)
@@ -113,6 +107,7 @@ def create_task(
         title=task_data.title,
         description=task_data.description,
         deadline=task_data.deadline,
+        priority=task_data.priority,
         owner_id=user_id,
         assignee_id=task_data.assignee_id,
     )
@@ -162,6 +157,7 @@ def get_tasks(
         query = query.filter(
             models.Task.owner_id == user_id,
             models.Task.assignee_id.is_not(None),
+            models.Task.assignee_id != user_id,
         )
     elif scope == "dashboard_mine":
         query = query.filter(
@@ -605,6 +601,7 @@ def create_admin_tasks_for_all(
             title=task_data.title,
             description=task_data.description,
             deadline=task_data.deadline,
+            priority=task_data.priority,
             owner_id=owner_id,
             assignee_id=assignee.id,
         )

@@ -17,6 +17,38 @@ React frontend. Database migrations run before the API starts.
 - API: <http://localhost:8000>
 - API docs: <http://localhost:8000/docs>
 
+## Run locally without Docker
+
+Start PostgreSQL and configure the required database, SMTP, and authentication
+settings in `.env`. Then, in one terminal at the project root, run:
+
+```powershell
+.\.venv\Scripts\python.exe -m alembic upgrade heads
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+To create the local super-admin account, add `TASK_MANAGER_EMAIL` and
+`TASK_MANAGER_PASSWORD` to the project-root `.env` file, then run this once:
+
+```powershell
+.\.venv\Scripts\python.exe -m app.bootstrap_manager
+```
+
+Sign in with that email and password; super-admin accounts are redirected to
+`/admin`. The command creates the account if needed, or promotes and resets the
+password of an existing account with the same email. Do not run it on every
+startup unless you intend to reset that password.
+
+In a second terminal, start the frontend:
+
+```powershell
+npm --prefix Frontend run dev
+```
+
+Open <http://localhost:5173>. The frontend's local API default uses
+`http://127.0.0.1:8000` to avoid `localhost` resolving to IPv6 when the API
+only listens on IPv4. Set `VITE_API_URL` if your API runs at a different URL.
+
 ## Paginated list endpoints
 
 The task and user list endpoints accept one-based `page` and `page_size`
@@ -26,6 +58,14 @@ responses also include overall completed and in-progress counts.
 
 The task list supports `scope=assigned_to_me`, `scope=assigned_by_me`,
 `scope=dashboard_mine`, and `scope=dashboard_team`; the default is `scope=all`.
+`dashboard_mine` includes personal unassigned tasks owned by the current user
+and tasks assigned to that user.
+
+Tasks accept `priority=low`, `priority=medium`, or `priority=high`; omitted
+priorities default to `medium`. Apply the Alembic migration before deploying the
+updated API. The Docker startup command runs migrations automatically; if a
+deployment overrides that command, run `alembic upgrade head` as a pre-deploy
+step.
 
 For a non-local deployment, set `VITE_API_URL` to the API's browser-accessible
 URL and `FRONTEND_URL` to the frontend's browser-accessible origin. Vite embeds
@@ -34,6 +74,12 @@ URL and `FRONTEND_URL` to the frontend's browser-accessible origin. Vite embeds
 ```sh
 docker compose up --build
 ```
+
+For a public deployment, store `TASK_MANAGER_EMAIL` and
+`TASK_MANAGER_PASSWORD` as backend secrets, apply migrations, then run
+`python -m app.bootstrap_manager` once in the API environment (for Compose:
+`docker compose exec api python -m app.bootstrap_manager`). Never put these
+credentials in frontend `VITE_*` variables or distribute them in `.env`.
 
 Stop the services with `docker compose down`. Add `-v` only when you intend to
 remove the persisted PostgreSQL data.

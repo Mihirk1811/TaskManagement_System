@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { getTasks } from "../Services/taskservice";
 import { getApiErrorMessage } from "../Services/api";
 import Pagination from "../components/Pagination";
+import PriorityBadge from "../components/PriorityBadge";
 
 function AssignedTo() {
   const [page, setPage] = useState(1);
@@ -51,7 +52,7 @@ function AssignedTo() {
     <main className="tasks-container">
       <h1>Assigned to</h1>
       <p>Tasks you assigned and the team members responsible for them.</p>
-      <Link to="/create-task" state={{ from: "/assigned-to" }}>
+      <Link className="dashboard-action" to="/create-task" state={{ from: "/assigned-to" }}>
         Create task
       </Link>
 
@@ -64,6 +65,7 @@ function AssignedTo() {
           {tasks.map((task) => (
             <article className="task-card" key={task.id}>
               <h3>{task.title}</h3>
+              <PriorityBadge priority={task.priority} />
               <p>{task.description || "No description"}</p>
               <p>Assigned to: {task.assignee?.name || "Unknown team member"}</p>
               {task.deadline && <p>Deadline: {task.deadline}</p>}

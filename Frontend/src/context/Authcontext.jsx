@@ -6,7 +6,9 @@ import { getApiErrorMessage } from "../Services/api";
 
 function AuthProvider({ children }) {
   const [token, setToken] = useState(
-    localStorage.getItem("access_token")
+    () =>
+      localStorage.getItem("access_token") ||
+      sessionStorage.getItem("access_token")
   );
   const [currentUser, setCurrentUser] = useState(null);
   const [userLoading, setUserLoading] = useState(Boolean(token));
@@ -31,6 +33,7 @@ function AuthProvider({ children }) {
           setCurrentUser(null);
           if (error.response?.status === 401) {
             localStorage.removeItem("access_token");
+            sessionStorage.removeItem("access_token");
             setToken(null);
             setUserLoading(false);
             setUserError("");
@@ -52,8 +55,11 @@ function AuthProvider({ children }) {
     };
   }, [token, verificationAttempt]);
 
-  const login = (accessToken) => {
-    localStorage.setItem("access_token", accessToken);
+  const login = (accessToken, rememberMe = false) => {
+    const storage = rememberMe ? localStorage : sessionStorage;
+    const otherStorage = rememberMe ? sessionStorage : localStorage;
+    otherStorage.removeItem("access_token");
+    storage.setItem("access_token", accessToken);
     setCurrentUser(null);
     setUserLoading(true);
     setUserError("");
@@ -62,6 +68,7 @@ function AuthProvider({ children }) {
 
   const logout = () => {
     localStorage.removeItem("access_token");
+    sessionStorage.removeItem("access_token");
     setToken(null);
     setCurrentUser(null);
     setUserLoading(false);

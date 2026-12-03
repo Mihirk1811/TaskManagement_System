@@ -16,6 +16,7 @@ import { getAssignableUsers } from "../Services/userservice";
 import { useAuth } from "../context/Authcontext.js";
 import ConfirmDialog from "../components/ConfirmDialog";
 import Pagination from "../components/Pagination";
+import PriorityBadge from "../components/PriorityBadge";
 
 function Admin() {
   const { currentUser } = useAuth();
@@ -33,6 +34,7 @@ function Admin() {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [deadline, setDeadline] = useState("");
+  const [priority, setPriority] = useState("medium");
   const [recipient, setRecipient] = useState("");
   const [assigneeEdits, setAssigneeEdits] = useState({});
   const [usersLoaded, setUsersLoaded] = useState(false);
@@ -183,15 +185,19 @@ function Admin() {
           title,
           description: description || null,
           deadline: deadline || null,
+          priority,
         });
         setRefreshKey((previousKey) => previousKey + 1);
         setNotice(`Created and assigned ${createdTasks.length} task copies.`);
       } else {
+        const assigneeId =
+          recipient === "me" ? currentUser.id : Number(recipient);
         const task = await createAssignedTask({
           title,
           description: description || null,
           deadline: deadline || null,
-          assignee_id: Number(recipient),
+          priority,
+          assignee_id: assigneeId,
         });
         setRefreshKey((previousKey) => previousKey + 1);
         setNotice(`Task assigned to ${task.assignee?.name || "the selected user"}.`);
@@ -200,6 +206,7 @@ function Admin() {
       setTitle("");
       setDescription("");
       setDeadline("");
+      setPriority("medium");
       setRecipient("");
     } catch (requestError) {
       setError(getApiErrorMessage(requestError, "Unable to create task"));
@@ -449,6 +456,17 @@ function Admin() {
             />
           </label>
           <label>
+            Priority
+            <select
+              value={priority}
+              onChange={(event) => setPriority(event.target.value)}
+            >
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+            </select>
+          </label>
+          <label>
             Assign to
             <select
               value={recipient}
@@ -456,6 +474,7 @@ function Admin() {
               required
             >
               <option value="" disabled>Select a team member</option>
+              <option value="me">Me (you)</option>
               <option value="all">Everyone else (one copy per person)</option>
               {teamMembers.map((user) => (
                 <option key={user.id} value={user.id}>
@@ -581,6 +600,7 @@ function Admin() {
                       {task.completed ? "Completed" : "In progress"}
                     </span>
                     <h3>{task.title}</h3>
+                    <PriorityBadge priority={task.priority} />
                     <p>{task.description || "No description"}</p>
                     {task.deadline && (
                       <span className="task-meta">
@@ -611,6 +631,9 @@ function Admin() {
                         }
                       >
                         <option value="">Unassigned</option>
+                        {currentUser && (
+                          <option value={currentUser.id}>Me (you)</option>
+                        )}
                         {assignableUsers
                           .filter((user) => user.id !== task.owner_id)
                           .map((user) => (

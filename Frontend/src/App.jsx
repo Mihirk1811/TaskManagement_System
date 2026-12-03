@@ -22,13 +22,18 @@ import Navbar from "./components/navbar";
 import AdminRoute from "./components/Adminroute";
 
 function DefaultRoute() {
-  const { isAuthenticated, isAdmin, userLoading } = useAuth();
+  const { isAuthenticated, currentUser, userLoading } = useAuth();
 
   if (isAuthenticated && userLoading) {
     return <div className="loading-state" role="status">Verifying your account...</div>;
   }
 
-  return <Navigate to={isAdmin ? "/admin" : "/dashboard"} replace />;
+  return (
+    <Navigate
+      to={currentUser?.role === "super_admin" ? "/admin" : "/dashboard"}
+      replace
+    />
+  );
 }
 
 function AppRoutes() {

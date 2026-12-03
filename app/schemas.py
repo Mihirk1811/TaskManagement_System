@@ -18,12 +18,14 @@ def _validate_task_deadline(value: date | None) -> date | None:
 
 
 TaskDeadline = Annotated[date | None, AfterValidator(_validate_task_deadline)]
+TaskPriority = Literal["low", "medium", "high"]
 
 class TaskCreate(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     title: str
     description: str|None=None
     deadline: TaskDeadline = None
+    priority: TaskPriority = "medium"
     owner_id:int|None=None
     assignee_id:int|None=None
 
@@ -51,6 +53,7 @@ class TaskResponse(BaseModel):
     title: str
     description: str|None=None
     deadline: date|None=None
+    priority: TaskPriority
     completed: bool
     owner_id:int
     assignee_id:int|None=None
@@ -86,6 +89,7 @@ class TaskUpdate(BaseModel):
     title: str|None=None
     description: str|None=None
     deadline: TaskDeadline = None
+    priority: TaskPriority = "medium"
     completed: bool|None=None
     assignee_id:int|None=None
 
@@ -94,6 +98,7 @@ class AdminTaskCreate(BaseModel):
     title: str
     description: str|None=None
     deadline: TaskDeadline = None
+    priority: TaskPriority = "medium"
     assignee_id: int
 
 
@@ -101,6 +106,7 @@ class AdminTaskCreateAll(BaseModel):
     title: str
     description: str|None=None
     deadline: TaskDeadline = None
+    priority: TaskPriority = "medium"
 
 
 class AdminTaskAssignment(BaseModel):
