@@ -9,9 +9,13 @@ import {
 } from "../Services/taskservice";
 import { getCurrentUser } from "../Services/userservice";
 import { getApiErrorMessage } from "../Services/api";
+import Pagination from "../components/Pagination";
 
 function Tasks() {
+  const [page, setPage] = useState(1);
+  const [reload, setReload] = useState(0);
   const [tasks, setTasks] = useState([]);
+  const [pagination, setPagination] = useState(null);
   const [currentUserId, setCurrentUserId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -19,17 +23,25 @@ function Tasks() {
 
   const handleDelete = async (taskId) => {
     setError("");
+    setLoading(true);
     setPendingTaskId(taskId);
     try {
       await deleteTask(taskId);
-      setTasks((previousTasks) =>
-        previousTasks.filter((task) => task.id !== taskId)
-      );
+      if (tasks.length === 1 && page > 1) {
+        setPage((previousPage) => previousPage - 1);
+      } else {
+        setReload((previousReload) => previousReload + 1);
+      }
     } catch (requestError) {
       setError(getApiErrorMessage(requestError, "Unable to delete task"));
     } finally {
       setPendingTaskId(null);
     }
+  };
+
+  const handlePageChange = (nextPage) => {
+    setLoading(true);
+    setPage(nextPage);
   };
 
   const handleToggleCompleted = async (task) => {
@@ -54,10 +66,14 @@ function Tasks() {
   useEffect(() => {
     let cancelled = false;
 
-    Promise.all([getTasks(), getCurrentUser()])
+    Promise.all([
+      getTasks({ page, scope: "assigned_to_me" }),
+      getCurrentUser(),
+    ])
       .then(([data, currentUser]) => {
         if (!cancelled) {
-          setTasks(data);
+          setTasks(data.items);
+          setPagination(data);
           setCurrentUserId(currentUser.id);
         }
       })
@@ -77,11 +93,7 @@ function Tasks() {
     return () => {
       cancelled = true;
     };
-  }, []);
-
-  const myTasks = tasks.filter(
-    (task) => task.assignee_id === currentUserId
-  );
+  }, [page, reload]);
 
   if (loading) {
     return <div className="loading-state" role="status">Loading tasks...</div>;
@@ -97,13 +109,13 @@ function Tasks() {
 
       {error && <p className="error" role="alert">{error}</p>}
 
-      {myTasks.length === 0 ? (
+      {tasks.length === 0 ? (
         <p>No tasks are assigned to you yet.</p>
       ) : (
 
         <div className="task-list">
 
-          {myTasks.map((task) => (
+          {tasks.map((task) => (
 
             <div className="task-card" key={task.id}>
 
@@ -148,6 +160,7 @@ function Tasks() {
 
       )}
 
+      <Pagination pagination={pagination} onPageChange={handlePageChange} />
     </div>
   );
 }

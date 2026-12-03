@@ -2,12 +2,10 @@ from contextlib import asynccontextmanager
 import logging
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi import FastAPI
-from .database import Base, engine, verify_database_connection
+from .database import verify_database_connection
 from .config import settings
+from .middleware.request_middleware import request_tracking_middleware
 from .router import admin
-from app.middleware.auth_middleware import (
-    authentication_middleware,
-)
 
 from .router import task
 from .router import user
@@ -18,7 +16,6 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     verify_database_connection()
-    Base.metadata.create_all(bind=engine)
     logger.info("%s startup complete", app.title)
     yield
 
@@ -30,7 +27,8 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-app.middleware("http")(authentication_middleware)
+app.middleware("http")(request_tracking_middleware)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[settings.FRONTEND_URL.rstrip("/")],

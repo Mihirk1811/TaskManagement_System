@@ -1,9 +1,15 @@
 
 import api from "./api";
 
-// Get all tasks
-export const getTasks = async () => {
-  const response = await api.get("/task/");
+// Get a page of tasks
+export const getTasks = async ({
+  page = 1,
+  pageSize = 20,
+  scope = "all",
+} = {}) => {
+  const response = await api.get("/task/", {
+    params: { page, page_size: pageSize, scope },
+  });
   return response.data;
 };
 

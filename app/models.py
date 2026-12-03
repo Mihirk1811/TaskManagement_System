@@ -1,10 +1,25 @@
-from sqlalchemy import Boolean, Column, Date, DateTime, ForeignKey, Integer, String, false
+from sqlalchemy import (
+    Boolean,
+    Column,
+    CheckConstraint,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+)
 from sqlalchemy.sql import func
 from .database import Base
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import relationship, validates
 
 
-class task(Base):
+ROLE_MEMBER = "member"
+ROLE_TEAM_LEADER = "team_leader"
+ROLE_SUPER_ADMIN = "super_admin"
+
+
+class Task(Base):
     __tablename__ = 'tasks'
 
     id = Column(Integer, primary_key=True, index=True, nullable=False)
@@ -25,53 +40,57 @@ class task(Base):
     )
 
     owner=relationship(
-        'user',
+        'User',
         back_populates='tasks',
         foreign_keys=[owner_id],
     )
     assignee=relationship(
-        'user',
+        'User',
         back_populates='assigned_tasks',
         foreign_keys=[assignee_id],
     )
 
-class user(Base):
+class User(Base):
     __tablename__='users'
+    __table_args__ = (
+        CheckConstraint(
+            "role IN ('member', 'team_leader', 'super_admin')",
+            name="ck_users_role",
+        ),
+    )
+
     id = Column(Integer, primary_key=True, index=True, nullable=False)
     name = Column(String, nullable=False)
     email = Column(String,unique=True, nullable=True)
     password = Column(String, nullable=False)
+    role = Column(
+        String(32),
+        nullable=False,
+        default=ROLE_MEMBER,
+        server_default=ROLE_MEMBER,
+    )
     bio = Column(String(500), nullable=True)
     password_reset_token_hash = Column(String(64), nullable=True)
     password_reset_expires_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
-    is_admin = Column(
-        Boolean,
-        nullable=False,
-        default=False,
-        server_default=false(),
-    )
-    is_team_leader = Column(
-        Boolean,
-        nullable=False,
-        default=False,
-        server_default=false(),
-    )
-    is_super_admin = Column(
-        Boolean,
-        nullable=False,
-        default=False,
-        server_default=false(),
-    )
 
     tasks=relationship(
-        'task',
+        'Task',
         back_populates='owner',
-        foreign_keys='task.owner_id',
+        foreign_keys='Task.owner_id',
     )
     assigned_tasks=relationship(
-        'task',
+        'Task',
         back_populates='assignee',
-        foreign_keys='task.assignee_id',
+        foreign_keys='Task.assignee_id',
     )
+
+    @validates("email")
+    def normalize_email(self, key: str, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return value.strip().lower()
+
+
+Index("uq_users_email_lower", func.lower(User.email), unique=True)
 

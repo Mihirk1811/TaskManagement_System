@@ -12,7 +12,7 @@ function AdminRoute({ children }) {
     return <p className="error admin-auth-error" role="alert">{userError}</p>;
   }
 
-  if (!currentUser?.is_admin) {
+  if (!["team_leader", "super_admin"].includes(currentUser?.role)) {
     return <Navigate to="/dashboard" replace />;
   }
 

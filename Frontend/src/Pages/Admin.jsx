@@ -12,16 +12,24 @@ import {
   removeAdminUser,
   updateUserRole,
 } from "../Services/adminservice";
+import { getAssignableUsers } from "../Services/userservice";
 import { useAuth } from "../context/Authcontext.js";
 import ConfirmDialog from "../components/ConfirmDialog";
+import Pagination from "../components/Pagination";
 
 function Admin() {
   const { currentUser } = useAuth();
   const { pathname, hash } = useLocation();
   const minimumDeadline = getLocalDateInputValue();
   const showingTasks = pathname === "/admin/tasks";
+  const [userPage, setUserPage] = useState(1);
+  const [taskPage, setTaskPage] = useState(1);
+  const [refreshKey, setRefreshKey] = useState(0);
   const [users, setUsers] = useState([]);
+  const [assignableUsers, setAssignableUsers] = useState([]);
   const [tasks, setTasks] = useState([]);
+  const [userPagination, setUserPagination] = useState(null);
+  const [taskPagination, setTaskPagination] = useState(null);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [deadline, setDeadline] = useState("");
@@ -29,6 +37,9 @@ function Admin() {
   const [assigneeEdits, setAssigneeEdits] = useState({});
   const [usersLoaded, setUsersLoaded] = useState(false);
   const [tasksLoaded, setTasksLoaded] = useState(false);
+  const [loadedUserPage, setLoadedUserPage] = useState(null);
+  const [loadedTaskPage, setLoadedTaskPage] = useState(null);
+  const [assignableUsersLoaded, setAssignableUsersLoaded] = useState(false);
   const [loadedForTasksPage, setLoadedForTasksPage] = useState(null);
   const [pendingAction, setPendingAction] = useState("");
   const [feedback, setFeedback] = useState({
@@ -54,28 +65,53 @@ function Admin() {
     let cancelled = false;
 
     Promise.allSettled([
-      getAdminUsers(),
-      showingTasks ? getAdminTasks() : Promise.resolve([]),
+      getAdminUsers({ page: userPage }),
+      showingTasks
+        ? getAdminTasks({ page: taskPage })
+        : Promise.resolve(null),
     ])
       .then(([usersResult, tasksResult]) => {
         if (!cancelled) {
           const loadErrors = [];
 
           if (usersResult.status === "fulfilled") {
-            setUsers(usersResult.value);
-            setUsersLoaded(true);
+            const result = usersResult.value;
+            const lastPage = Math.max(result.total_pages, 1);
+            if (userPage > lastPage) {
+              setUserPage(lastPage);
+            } else {
+              setUsers(result.items);
+              setUserPagination(result);
+              setUsersLoaded(true);
+              setLoadedUserPage(userPage);
+            }
           } else {
             setUsersLoaded(false);
+            setLoadedUserPage(userPage);
             loadErrors.push(
               getApiErrorMessage(usersResult.reason, "Unable to load team members")
             );
           }
 
           if (tasksResult.status === "fulfilled") {
-            setTasks(tasksResult.value);
-            setTasksLoaded(true);
+            if (tasksResult.value) {
+              const result = tasksResult.value;
+              const lastPage = Math.max(result.total_pages, 1);
+              if (taskPage > lastPage) {
+                setTaskPage(lastPage);
+              } else {
+                setTasks(result.items);
+                setTaskPagination(result);
+                setTasksLoaded(true);
+                setLoadedTaskPage(taskPage);
+              }
+            } else {
+              setTasks([]);
+              setTasksLoaded(true);
+            }
           } else {
             setTasksLoaded(false);
+            setLoadedTaskPage(taskPage);
             loadErrors.push(
               getApiErrorMessage(tasksResult.reason, "Unable to load team tasks")
             );
@@ -95,7 +131,37 @@ function Admin() {
     return () => {
       cancelled = true;
     };
-  }, [showingTasks, setError]);
+  }, [showingTasks, setError, userPage, taskPage, refreshKey]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    getAssignableUsers()
+      .then((result) => {
+        if (!cancelled) {
+          setAssignableUsers(result);
+        }
+      })
+      .catch((requestError) => {
+        if (!cancelled) {
+          setError(
+            getApiErrorMessage(
+              requestError,
+              "Unable to load assignable team members"
+            )
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setAssignableUsersLoaded(true);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [setError]);
 
   useEffect(() => {
     if (showingTasks && hash === "#all-tasks" && loadedForTasksPage === true) {
@@ -118,7 +184,7 @@ function Admin() {
           description: description || null,
           deadline: deadline || null,
         });
-        setTasks((previousTasks) => [...createdTasks, ...previousTasks]);
+        setRefreshKey((previousKey) => previousKey + 1);
         setNotice(`Created and assigned ${createdTasks.length} task copies.`);
       } else {
         const task = await createAssignedTask({
@@ -127,7 +193,7 @@ function Admin() {
           deadline: deadline || null,
           assignee_id: Number(recipient),
         });
-        setTasks((previousTasks) => [task, ...previousTasks]);
+        setRefreshKey((previousKey) => previousKey + 1);
         setNotice(`Task assigned to ${task.assignee?.name || "the selected user"}.`);
       }
 
@@ -140,6 +206,16 @@ function Admin() {
     } finally {
       setPendingAction("");
     }
+  };
+
+  const handleUserPageChange = (nextPage) => {
+    setError("");
+    setUserPage(nextPage);
+  };
+
+  const handleTaskPageChange = (nextPage) => {
+    setError("");
+    setTaskPage(nextPage);
   };
 
   const handleAssignTask = async (task) => {
@@ -171,7 +247,7 @@ function Admin() {
   };
 
   const handleRoleChange = async (user) => {
-    const role = user.is_team_leader ? "member" : "team_leader";
+    const role = user.role === "team_leader" ? "member" : "team_leader";
     setError("");
     setNotice("");
     setPendingAction(`role-${user.id}`);
@@ -183,6 +259,7 @@ function Admin() {
           item.id === updatedUser.id ? updatedUser : item
         )
       );
+      setRefreshKey((previousKey) => previousKey + 1);
       setNotice(
         `${updatedUser.name} is ${
           role === "team_leader" ? "now a team leader" : "now a member"
@@ -220,6 +297,9 @@ function Admin() {
         setUsers((previousUsers) =>
           previousUsers.filter((user) => user.id !== item.id)
         );
+        setAssignableUsers((previousUsers) =>
+          previousUsers.filter((user) => user.id !== item.id)
+        );
         setTasks((previousTasks) =>
           previousTasks.map((task) => {
             const ownerWasRemoved = task.owner_id === item.id;
@@ -243,6 +323,7 @@ function Admin() {
         );
         setNotice("Task deleted.");
       }
+      setRefreshKey((previousKey) => previousKey + 1);
       setConfirmation(null);
     } catch (requestError) {
       setConfirmation(null);
@@ -257,14 +338,16 @@ function Admin() {
     }
   };
 
-  const teamMembers = users.filter((user) => user.id !== currentUser?.id);
-  const teamLeaderCount = users.filter((user) => user.is_team_leader).length;
-  const memberCount = users.filter(
-    (user) => !user.is_team_leader && !user.is_super_admin
-  ).length;
-  const completedTaskCount = tasks.filter((task) => task.completed).length;
-  const inProgressTaskCount = tasks.length - completedTaskCount;
-  const loading = loadedForTasksPage !== showingTasks;
+  const teamMembers = assignableUsers;
+  const teamLeaderCount = userPagination?.team_leader_count || 0;
+  const memberCount = userPagination?.member_count || 0;
+  const completedTaskCount = taskPagination?.completed_count || 0;
+  const inProgressTaskCount = taskPagination?.in_progress_count || 0;
+  const loading =
+    loadedForTasksPage !== showingTasks ||
+    loadedUserPage !== userPage ||
+    (showingTasks &&
+      (loadedTaskPage !== taskPage || !assignableUsersLoaded));
   if (loading) {
     return (
       <div className="loading-state" role="status">
@@ -285,7 +368,7 @@ function Admin() {
               : "View team members and manage their team access."}
           </p>
         </div>
-        {currentUser?.is_super_admin && (
+        {currentUser?.role === "super_admin" && (
           <span className="manager-badge">Main administrator</span>
         )}
       </section>
@@ -297,7 +380,9 @@ function Admin() {
         <section className="admin-stats" aria-label="Workspace overview">
           <article className="admin-stat">
             <span>Total members</span>
-            <strong>{usersLoaded ? users.length : "Unavailable"}</strong>
+            <strong>
+              {usersLoaded ? userPagination?.total ?? 0 : "Unavailable"}
+            </strong>
           </article>
           <article className="admin-stat">
             <span>Team leaders</span>
@@ -312,7 +397,9 @@ function Admin() {
         <section className="admin-stats" aria-label="Task overview">
           <article className="admin-stat">
             <span>All tasks</span>
-            <strong>{tasksLoaded ? tasks.length : "Unavailable"}</strong>
+            <strong>
+              {tasksLoaded ? taskPagination?.total ?? 0 : "Unavailable"}
+            </strong>
           </article>
           <article className="admin-stat">
             <span>Completed tasks</span>
@@ -394,9 +481,11 @@ function Admin() {
             <p className="eyebrow">TEAM ACCESS</p>
             <h2>Team members</h2>
           </div>
-          <span className="section-count">{users.length} accounts</span>
+          <span className="section-count">
+            {userPagination?.total ?? 0} accounts
+          </span>
         </div>
-        {currentUser?.is_super_admin && (
+        {currentUser?.role === "super_admin" && (
           <p className="section-hint">
             Promote members to team leaders or remove accounts. The main administrator is protected.
           </p>
@@ -412,14 +501,15 @@ function Admin() {
                 <span>{user.email || "No email address"}</span>
               </div>
               <div className="user-actions">
-                {user.is_super_admin ? (
+                {user.role === "super_admin" ? (
                   <span className="role-badge manager-badge">Main admin</span>
-                ) : user.is_team_leader ? (
+                ) : user.role === "team_leader" ? (
                   <span className="role-badge admin-badge">Team leader</span>
                 ) : (
                   <span className="role-badge member-badge">Member</span>
                 )}
-                {currentUser?.is_super_admin && !user.is_super_admin && (
+                {currentUser?.role === "super_admin" &&
+                  user.role !== "super_admin" && (
                   <>
                     <button
                       className="subtle-button"
@@ -429,7 +519,7 @@ function Admin() {
                     >
                       {pendingAction === `role-${user.id}`
                         ? "Saving..."
-                        : user.is_team_leader
+                        : user.role === "team_leader"
                           ? "Make member"
                           : "Make team leader"}
                     </button>
@@ -449,6 +539,10 @@ function Admin() {
             </article>
           ))}
         </div>
+        <Pagination
+          pagination={userPagination}
+          onPageChange={handleUserPageChange}
+        />
         </section>
       )}
 
@@ -459,7 +553,9 @@ function Admin() {
             <p className="eyebrow">WORK OVERVIEW</p>
             <h2>All tasks</h2>
           </div>
-          <span className="section-count">{tasks.length} tasks</span>
+          <span className="section-count">
+            {taskPagination?.total ?? 0} tasks
+          </span>
         </div>
         {tasks.length === 0 ? (
           <p className="empty-state">
@@ -515,7 +611,7 @@ function Admin() {
                         }
                       >
                         <option value="">Unassigned</option>
-                        {users
+                        {assignableUsers
                           .filter((user) => user.id !== task.owner_id)
                           .map((user) => (
                             <option key={user.id} value={user.id}>
@@ -545,6 +641,10 @@ function Admin() {
             })}
           </div>
         )}
+        <Pagination
+          pagination={taskPagination}
+          onPageChange={handleTaskPageChange}
+        />
         </section>
       )}
       {confirmation && (

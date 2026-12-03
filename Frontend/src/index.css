@@ -961,6 +961,40 @@ button:disabled {
   margin-top: 24px;
 }
 
+.pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 22px;
+  color: #737b8d;
+  font-size: 13px;
+}
+
+.pagination-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.pagination button {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid #dfe3ec;
+  border-radius: 8px;
+  background: white;
+  color: #3730a3;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pagination button:disabled {
+  color: #9aa1af;
+  background: #f5f6f9;
+  cursor: not-allowed;
+}
+
 .task-card h3 {
   margin: 0 0 10px;
   color: #20283a;
@@ -1011,6 +1045,13 @@ button:disabled {
   align-items: center;
   justify-content: center;
   color: #737b8d;
+}
+
+@media (max-width: 520px) {
+  .pagination {
+    align-items: flex-start;
+    flex-direction: column;
+  }
 }
 
 .admin-auth-error {
@@ -1707,6 +1748,7 @@ button:disabled {
 :root[data-theme="dark"] .stat-card h3,
 :root[data-theme="dark"] .admin-heading > div > p:last-child,
 :root[data-theme="dark"] .section-count,
+:root[data-theme="dark"] .pagination,
 :root[data-theme="dark"] .section-hint,
 :root[data-theme="dark"] .admin-stat span,
 :root[data-theme="dark"] .admin-task-details > p,
@@ -1812,6 +1854,17 @@ button:disabled {
 :root[data-theme="dark"] .task-status.is-complete {
   background: #1e4535;
   color: #8de0b0;
+}
+
+:root[data-theme="dark"] .pagination button {
+  border-color: #3a4150;
+  background: #202633;
+  color: #c9c5ff;
+}
+
+:root[data-theme="dark"] .pagination button:disabled {
+  background: #171d28;
+  color: #717a8b;
 }
 
 :root[data-theme="dark"] .confirm-overlay {

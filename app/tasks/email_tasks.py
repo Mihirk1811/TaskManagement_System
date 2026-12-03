@@ -96,40 +96,59 @@ def send_welcome_email(user_email: str, username: str):
     }
 
 
-def deliver_welcome_email(user_email: str, username: str) -> None:
+def queue_welcome_email(user_email: str, username: str) -> None:
     try:
-        _send_welcome_email(user_email, username)
-    except (smtplib.SMTPException, OSError) as error:
-        logger.error(
-            "Welcome email delivery failed | recipient=%s | error=%s",
-            user_email,
+        send_welcome_email.delay(
+            user_email=user_email,
+            username=username,
+        )
+    except (OperationalError, RedisError) as error:
+        logger.warning(
+            "Welcome email could not be queued | error=%s",
             error,
         )
 
 
-def deliver_password_reset_email(
+@celery_app.task(
+    autoretry_for=(smtplib.SMTPException, OSError),
+    retry_backoff=True,
+    max_retries=3,
+)
+def send_password_reset_email(
+    recipient_email: str,
+    username: str,
+    reset_url: str,
+) -> dict[str, str]:
+    _send_email(
+        recipient_email,
+        "Reset your Taskflow password",
+        f"""
+        Hello {username},
+
+        Use the following link to reset your Taskflow password:
+        {reset_url}
+
+        This link expires in 30 minutes and can only be used once.
+        If you did not request a password reset, you can ignore this email.
+        """,
+    )
+    return {"status": "success"}
+
+
+def queue_password_reset_email(
     recipient_email: str,
     username: str,
     reset_url: str,
 ) -> None:
     try:
-        _send_email(
-            recipient_email,
-            "Reset your Taskflow password",
-            f"""
-            Hello {username},
-
-            Use the following link to reset your Taskflow password:
-            {reset_url}
-
-            This link expires in 30 minutes and can only be used once.
-            If you did not request a password reset, you can ignore this email.
-            """,
+        send_password_reset_email.delay(
+            recipient_email=recipient_email,
+            username=username,
+            reset_url=reset_url,
         )
-    except (smtplib.SMTPException, OSError) as error:
-        logger.error(
-            "Password reset email delivery failed | recipient=%s | error=%s",
-            recipient_email,
+    except (OperationalError, RedisError) as error:
+        logger.warning(
+            "Password reset email could not be queued | error=%s",
             error,
         )
 

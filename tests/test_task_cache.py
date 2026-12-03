@@ -1,4 +1,5 @@
 from app.cache import task_cache
+from app import service
 
 
 class FakeRedis:
@@ -27,3 +28,18 @@ def test_task_cache_round_trip_and_invalidation(monkeypatch):
     task_cache.delete_cached_task(7, 4)
 
     assert task_cache.get_cached_task(7, 4) is None
+
+
+def test_get_task_cache_hit_skips_database(monkeypatch):
+    task = {"id": 4, "title": "Example"}
+    monkeypatch.setattr(
+        service,
+        "get_cached_task",
+        lambda user_id, task_id: task,
+    )
+
+    class DatabaseMustNotBeQueried:
+        def query(self, *_):
+            raise AssertionError("Cache hit should not query the database")
+
+    assert service.get_task(DatabaseMustNotBeQueried(), 4, 7) == task

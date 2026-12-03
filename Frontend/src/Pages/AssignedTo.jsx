@@ -3,21 +3,28 @@ import { Link } from "react-router-dom";
 
 import { getTasks } from "../Services/taskservice";
 import { getApiErrorMessage } from "../Services/api";
-import { useAuth } from "../context/Authcontext.js";
+import Pagination from "../components/Pagination";
 
 function AssignedTo() {
-  const { currentUser } = useAuth();
+  const [page, setPage] = useState(1);
   const [tasks, setTasks] = useState([]);
+  const [pagination, setPagination] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+
+  const handlePageChange = (nextPage) => {
+    setLoading(true);
+    setPage(nextPage);
+  };
 
   useEffect(() => {
     let cancelled = false;
 
-    getTasks()
+    getTasks({ page, scope: "assigned_by_me" })
       .then((data) => {
         if (!cancelled) {
-          setTasks(data);
+          setTasks(data.items);
+          setPagination(data);
         }
       })
       .catch((requestError) => {
@@ -34,11 +41,7 @@ function AssignedTo() {
     return () => {
       cancelled = true;
     };
-  }, []);
-
-  const assignedTasks = tasks.filter(
-    (task) => task.owner_id === currentUser?.id && task.assignee_id !== null
-  );
+  }, [page]);
 
   if (loading) {
     return <div className="loading-state" role="status">Loading assigned tasks...</div>;
@@ -54,11 +57,11 @@ function AssignedTo() {
 
       {error && <p className="error" role="alert">{error}</p>}
 
-      {assignedTasks.length === 0 ? (
+      {tasks.length === 0 ? (
         <p>No tasks assigned to others yet.</p>
       ) : (
         <div className="task-list">
-          {assignedTasks.map((task) => (
+          {tasks.map((task) => (
             <article className="task-card" key={task.id}>
               <h3>{task.title}</h3>
               <p>{task.description || "No description"}</p>
@@ -71,6 +74,7 @@ function AssignedTo() {
           ))}
         </div>
       )}
+      <Pagination pagination={pagination} onPageChange={handlePageChange} />
     </main>
   );
 }

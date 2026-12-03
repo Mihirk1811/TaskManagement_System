@@ -6,8 +6,23 @@ export const getCurrentUser = async () => {
 };
 
 export const getAssignableUsers = async () => {
-  const response = await api.get("/users/assignees");
-  return response.data;
+  const firstPage = await api.get("/users/assignees", {
+    params: { page: 1, page_size: 100 },
+  });
+  const remainingPages = await Promise.all(
+    Array.from(
+      { length: Math.max(firstPage.data.total_pages - 1, 0) },
+      (_, index) =>
+        api.get("/users/assignees", {
+          params: { page: index + 2, page_size: 100 },
+        })
+    )
+  );
+
+  return [
+    ...firstPage.data.items,
+    ...remainingPages.flatMap((response) => response.data.items),
+  ];
 };
 
 export const updateProfile = async (profileData) => {

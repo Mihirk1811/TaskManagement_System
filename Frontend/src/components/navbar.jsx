@@ -29,9 +29,9 @@ function Navbar() {
       : `${location.pathname}${location.search}${location.hash}`;
   const userName = currentUser?.name?.trim() || "User";
   const userInitial = userName.charAt(0).toLocaleUpperCase();
-  const userRole = currentUser?.is_super_admin
+  const userRole = currentUser?.role === "super_admin"
     ? "Main administrator"
-    : currentUser?.is_team_leader
+    : currentUser?.role === "team_leader"
       ? "Team leader"
       : "Member";
   const brandDestination = showAuthenticatedLinks

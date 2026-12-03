@@ -1,12 +1,16 @@
 import api from "./api";
 
-export const getAdminUsers = async () => {
-  const response = await api.get("/admin/users");
+export const getAdminUsers = async ({ page = 1, pageSize = 20 } = {}) => {
+  const response = await api.get("/admin/users", {
+    params: { page, page_size: pageSize },
+  });
   return response.data;
 };
 
-export const getAdminTasks = async () => {
-  const response = await api.get("/admin/tasks");
+export const getAdminTasks = async ({ page = 1, pageSize = 20 } = {}) => {
+  const response = await api.get("/admin/tasks", {
+    params: { page, page_size: pageSize },
+  });
   return response.data;
 };
 

@@ -45,8 +45,8 @@ def _validate_assignee(
         )
 
     assignee = (
-        db.query(models.user)
-        .filter(models.user.id == assignee_id)
+        db.query(models.User)
+        .filter(models.User.id == assignee_id)
         .first()
     )
     if assignee is None:
@@ -82,15 +82,15 @@ def _invalidate_task_caches(
 # CREATE TASK
 def create_task(
     db: Session,
-    task_data: schemas.taskcreate,
+    task_data: schemas.TaskCreate,
     user_id: int,
     is_admin: bool = False,
 ):
 
     # Check whether authenticated user exists
     owner = (
-        db.query(models.user)
-        .filter(models.user.id == user_id)
+        db.query(models.User)
+        .filter(models.User.id == user_id)
         .first()
     )
 
@@ -109,7 +109,7 @@ def create_task(
     _validate_assignee(db, user_id, task_data.assignee_id)
 
     # Create task object
-    new_task = models.task(
+    new_task = models.Task(
         title=task_data.title,
         description=task_data.description,
         deadline=task_data.deadline,
@@ -139,21 +139,69 @@ def create_task(
 def get_tasks(
     db: Session,
     user_id: int | None,
+    page: int = 1,
+    page_size: int = 20,
+    scope: str = "all",
 ):
 
-    query = db.query(models.task)
+    query = db.query(models.Task).options(
+        joinedload(models.Task.owner),
+        joinedload(models.Task.assignee),
+    )
     if user_id is not None:
         query = query.filter(
             or_(
-                models.task.owner_id == user_id,
-                models.task.assignee_id == user_id,
+                models.Task.owner_id == user_id,
+                models.Task.assignee_id == user_id,
             )
         )
 
-    return query.order_by(
-        models.task.created_at.desc(),
-        models.task.id.desc(),
-    ).all()
+    if scope == "assigned_to_me":
+        query = query.filter(models.Task.assignee_id == user_id)
+    elif scope == "assigned_by_me":
+        query = query.filter(
+            models.Task.owner_id == user_id,
+            models.Task.assignee_id.is_not(None),
+        )
+    elif scope == "dashboard_mine":
+        query = query.filter(
+            or_(
+                models.Task.assignee_id == user_id,
+                (
+                    (models.Task.owner_id == user_id)
+                    & models.Task.assignee_id.is_(None)
+                ),
+            )
+        )
+    elif scope == "dashboard_team":
+        query = query.filter(
+            models.Task.owner_id == user_id,
+            models.Task.assignee_id.is_not(None),
+            models.Task.assignee_id != user_id,
+        )
+
+    total = query.order_by(None).count()
+    completed_count = query.filter(models.Task.completed.is_(True)).count()
+    in_progress_count = total - completed_count
+    items = (
+        query.order_by(
+            models.Task.created_at.desc(),
+            models.Task.id.desc(),
+        )
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
+
+    return schemas.TaskPaginatedResponse(
+        items=items,
+        total=total,
+        page=page,
+        page_size=page_size,
+        total_pages=(total + page_size - 1) // page_size,
+        completed_count=completed_count,
+        in_progress_count=in_progress_count,
+    )
 
 
 # GET TASK BY ID WITH REDIS CACHING
@@ -162,14 +210,27 @@ def get_task(
     db: Session,
     task_id: int,
     user_id: int | None,
-):  
+):
 
-    query = db.query(models.task).filter(models.task.id == task_id)
+    if user_id is not None:
+        cached_task = get_cached_task(
+            user_id=user_id,
+            task_id=task_id,
+        )
+
+        if cached_task is not None:
+            logger.info(
+                "Returning task from Redis | task_id=%s",
+                task_id,
+            )
+            return cached_task
+
+    query = db.query(models.Task).filter(models.Task.id == task_id)
     if user_id is not None:
         query = query.filter(
             or_(
-                models.task.owner_id == user_id,
-                models.task.assignee_id == user_id,
+                models.Task.owner_id == user_id,
+                models.Task.assignee_id == user_id,
             )
         )
     task = query.first()
@@ -184,20 +245,8 @@ def get_task(
     if user_id is None:
         return task
 
-    cached_task = get_cached_task(
-        user_id=user_id,
-        task_id=task_id,
-    )
-
-    if cached_task is not None:
-        logger.info(
-            "Returning task from Redis | task_id=%s",
-            task_id,
-        )
-        return cached_task
-
     # STEP 5: Convert SQLAlchemy object to Pydantic
-    task_response = schemas.taskresponse.model_validate(
+    task_response = schemas.TaskResponse.model_validate(
         task,
         from_attributes=True,
     )
@@ -220,16 +269,16 @@ def get_task(
 def update_task(
     db: Session,
     task_id: int,
-    task_data: schemas.taskupdate,
+    task_data: schemas.TaskUpdate,
     user_id: int,
     is_admin: bool = False,
 ):
 
     db_task = (
-        db.query(models.task)
+        db.query(models.Task)
         .filter(
-            models.task.id == task_id,
-            models.task.owner_id == user_id,
+            models.Task.id == task_id,
+            models.Task.owner_id == user_id,
         )
         .first()
     )
@@ -282,10 +331,10 @@ def delete_task(
 ):
 
     db_task = (
-        db.query(models.task)
+        db.query(models.Task)
         .filter(
-            models.task.id == task_id,
-            models.task.owner_id == user_id,
+            models.Task.id == task_id,
+            models.Task.owner_id == user_id,
         )
         .first()
     )
@@ -314,18 +363,18 @@ def delete_task(
 def patch_task(
     db: Session,
     task_id: int,
-    task_data: schemas.taskupdate,
+    task_data: schemas.TaskUpdate,
     user_id: int,
     is_admin: bool = False,
 ):
 
     task = (
-        db.query(models.task)
+        db.query(models.Task)
         .filter(
-            models.task.id == task_id,
+            models.Task.id == task_id,
             or_(
-                models.task.owner_id == user_id,
-                models.task.assignee_id == user_id,
+                models.Task.owner_id == user_id,
+                models.Task.assignee_id == user_id,
             ),
         )
         .first()
@@ -381,22 +430,72 @@ def patch_task(
     return task
 
 
-def get_admin_users(db: Session):
-    return db.query(models.user).order_by(models.user.name).all()
+def get_admin_users(
+    db: Session,
+    page: int = 1,
+    page_size: int = 20,
+):
+    query = db.query(models.User)
+    total = query.count()
+    team_leader_count = query.filter(
+        models.User.role == models.ROLE_TEAM_LEADER
+    ).count()
+    member_count = query.filter(
+        models.User.role == models.ROLE_MEMBER
+    ).count()
+    items = (
+        query.order_by(models.User.name, models.User.id)
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
+
+    return schemas.UserPaginatedResponse(
+        items=items,
+        total=total,
+        page=page,
+        page_size=page_size,
+        total_pages=(total + page_size - 1) // page_size,
+        team_leader_count=team_leader_count,
+        member_count=member_count,
+    )
 
 
-def get_admin_tasks(db: Session, owner_id: int | None = None):
-    query = db.query(models.task).options(
-        joinedload(models.task.owner),
-        joinedload(models.task.assignee),
+def get_admin_tasks(
+    db: Session,
+    owner_id: int | None = None,
+    page: int = 1,
+    page_size: int = 20,
+):
+    query = db.query(models.Task).options(
+        joinedload(models.Task.owner),
+        joinedload(models.Task.assignee),
     )
     if owner_id is not None:
-        query = query.filter(models.task.owner_id == owner_id)
+        query = query.filter(models.Task.owner_id == owner_id)
 
-    return query.order_by(
-        models.task.created_at.desc(),
-        models.task.id.desc(),
-    ).all()
+    total = query.order_by(None).count()
+    completed_count = query.filter(models.Task.completed.is_(True)).count()
+    in_progress_count = total - completed_count
+    items = (
+        query.order_by(
+            models.Task.created_at.desc(),
+            models.Task.id.desc(),
+        )
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
+
+    return schemas.TaskPaginatedResponse(
+        items=items,
+        total=total,
+        page=page,
+        page_size=page_size,
+        total_pages=(total + page_size - 1) // page_size,
+        completed_count=completed_count,
+        in_progress_count=in_progress_count,
+    )
 
 
 def update_team_leader_role(
@@ -405,8 +504,8 @@ def update_team_leader_role(
     role: str,
 ):
     target_user = (
-        db.query(models.user)
-        .filter(models.user.id == user_id)
+        db.query(models.User)
+        .filter(models.User.id == user_id)
         .first()
     )
     if target_user is None:
@@ -415,15 +514,13 @@ def update_team_leader_role(
             detail=f"User with id {user_id} not found",
         )
 
-    if target_user.is_super_admin:
+    if target_user.role == models.ROLE_SUPER_ADMIN:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="The main administrator role cannot be changed",
         )
 
-    is_team_leader = role == "team_leader"
-    target_user.is_admin = is_team_leader
-    target_user.is_team_leader = is_team_leader
+    target_user.role = role
     db.commit()
     db.refresh(target_user)
     delete_cached_user(target_user.id)
@@ -436,9 +533,9 @@ def assign_admin_task(
     assignee_id: int | None,
     owner_id: int | None = None,
 ):
-    query = db.query(models.task).filter(models.task.id == task_id)
+    query = db.query(models.Task).filter(models.Task.id == task_id)
     if owner_id is not None:
-        query = query.filter(models.task.owner_id == owner_id)
+        query = query.filter(models.Task.owner_id == owner_id)
     task = query.first()
     if task is None:
         raise HTTPException(
@@ -469,9 +566,9 @@ def delete_admin_task(
     task_id: int,
     owner_id: int | None = None,
 ):
-    query = db.query(models.task).filter(models.task.id == task_id)
+    query = db.query(models.Task).filter(models.Task.id == task_id)
     if owner_id is not None:
-        query = query.filter(models.task.owner_id == owner_id)
+        query = query.filter(models.Task.owner_id == owner_id)
     task = query.first()
     if task is None:
         raise HTTPException(
@@ -488,13 +585,13 @@ def delete_admin_task(
 
 def create_admin_tasks_for_all(
     db: Session,
-    task_data: schemas.admin_task_create_all,
+    task_data: schemas.AdminTaskCreateAll,
     owner_id: int,
 ):
     users = (
-        db.query(models.user)
-        .filter(models.user.id != owner_id)
-        .order_by(models.user.name)
+        db.query(models.User)
+        .filter(models.User.id != owner_id)
+        .order_by(models.User.name)
         .all()
     )
     if not users:
@@ -504,7 +601,7 @@ def create_admin_tasks_for_all(
         )
 
     tasks = [
-        models.task(
+        models.Task(
             title=task_data.title,
             description=task_data.description,
             deadline=task_data.deadline,
@@ -532,12 +629,13 @@ def create_admin_tasks_for_all(
 # CREATE USER
 def create_user(
     db: Session,
-    user_data: schemas.usercreate,
+    user_data: schemas.UserCreate,
 ):
+    email = str(user_data.email).strip().lower()
 
     existing_user = (
-        db.query(models.user)
-        .filter(models.user.email == user_data.email)
+        db.query(models.User)
+        .filter(func.lower(models.User.email) == email)
         .first()
     )
 
@@ -547,9 +645,9 @@ def create_user(
             detail="Email is already registered",
         )
 
-    new_user = models.user(
+    new_user = models.User(
         name=user_data.name,
-        email=user_data.email,
+        email=email,
         password=hash_password(user_data.password),
     )
 
@@ -568,9 +666,9 @@ def get_users(db: Session):
     if cached_users is not None:
         return cached_users
 
-    users = db.query(models.user).all()
+    users = db.query(models.User).all()
     user_responses = [
-        schemas.userresponse.model_validate(user).model_dump(mode="json")
+        schemas.UserResponse.model_validate(user).model_dump(mode="json")
         for user in users
     ]
     set_cached_users(user_responses)
@@ -580,17 +678,26 @@ def get_users(db: Session):
 def get_assignable_users(
     db: Session,
     current_user_id: int,
+    page: int = 1,
+    page_size: int = 20,
 ):
+    query = db.query(models.User).filter(
+        models.User.id != current_user_id
+    )
+    total = query.count()
     users = (
-        db.query(models.user)
-        .filter(models.user.id != current_user_id)
-        .order_by(models.user.name)
+        query.order_by(models.User.name, models.User.id)
+        .offset((page - 1) * page_size)
+        .limit(page_size)
         .all()
     )
-    return [
-        schemas.useroption.model_validate(user)
-        for user in users
-    ]
+    return schemas.PaginatedResponse[schemas.UserOption](
+        items=users,
+        total=total,
+        page=page,
+        page_size=page_size,
+        total_pages=(total + page_size - 1) // page_size,
+    )
 
 
 # GET USER BY ID
@@ -603,8 +710,8 @@ def get_user(
         return cached_user
 
     user = (
-        db.query(models.user)
-        .filter(models.user.id == user_id)
+        db.query(models.User)
+        .filter(models.User.id == user_id)
         .first()
     )
 
@@ -614,7 +721,7 @@ def get_user(
             detail=f"User with id {user_id} not found",
         )
 
-    user_response = schemas.userresponse.model_validate(user)
+    user_response = schemas.UserResponse.model_validate(user)
     user_data = user_response.model_dump(mode="json")
     set_cached_user(user_id, user_data)
     return user_response
@@ -624,12 +731,13 @@ def get_user(
 def update_user(
     db: Session,
     user_id: int,
-    user_data: schemas.userupdate,
+    user_data: schemas.UserUpdate,
 ):
+    email = str(user_data.email).strip().lower()
 
     db_user = (
-        db.query(models.user)
-        .filter(models.user.id == user_id)
+        db.query(models.User)
+        .filter(models.User.id == user_id)
         .first()
     )
 
@@ -640,10 +748,10 @@ def update_user(
         )
 
     existing_user = (
-        db.query(models.user)
+        db.query(models.User)
         .filter(
-            models.user.email == user_data.email,
-            models.user.id != user_id,
+            func.lower(models.User.email) == email,
+            models.User.id != user_id,
         )
         .first()
     )
@@ -655,7 +763,7 @@ def update_user(
         )
 
     db_user.name = user_data.name
-    db_user.email = user_data.email
+    db_user.email = email
     db_user.password = hash_password(user_data.password)
 
     db.commit()
@@ -669,9 +777,10 @@ def update_user(
 def update_profile(
     db: Session,
     user_id: int,
-    profile_data: schemas.profileupdate,
+    profile_data: schemas.ProfileUpdate,
 ):
-    user = db.query(models.user).filter(models.user.id == user_id).first()
+    email = str(profile_data.email).strip().lower()
+    user = db.query(models.User).filter(models.User.id == user_id).first()
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -679,10 +788,10 @@ def update_profile(
         )
 
     existing_user = (
-        db.query(models.user)
+        db.query(models.User)
         .filter(
-            func.lower(models.user.email) == str(profile_data.email).lower(),
-            models.user.id != user_id,
+            func.lower(models.User.email) == email,
+            models.User.id != user_id,
         )
         .first()
     )
@@ -692,11 +801,11 @@ def update_profile(
             detail="Email is already registered",
         )
 
-    if user.email is None or user.email.lower() != str(profile_data.email).lower():
+    if user.email is None or user.email.lower() != email:
         user.password_reset_token_hash = None
         user.password_reset_expires_at = None
     user.name = profile_data.name
-    user.email = str(profile_data.email)
+    user.email = email
     user.bio = profile_data.bio
     db.commit()
     db.refresh(user)
@@ -707,9 +816,9 @@ def update_profile(
 def change_password(
     db: Session,
     user_id: int,
-    password_data: schemas.passwordchange,
+    password_data: schemas.PasswordChange,
 ):
-    user = db.query(models.user).filter(models.user.id == user_id).first()
+    user = db.query(models.User).filter(models.User.id == user_id).first()
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -734,8 +843,8 @@ def create_password_reset(
     email: str,
 ) -> tuple[str, str, str] | None:
     user = (
-        db.query(models.user)
-        .filter(func.lower(models.user.email) == email.strip().lower())
+        db.query(models.User)
+        .filter(func.lower(models.User.email) == email.strip().lower())
         .first()
     )
     if user is None or user.email is None:
@@ -763,8 +872,8 @@ def complete_password_reset(
     )
     token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
     user = (
-        db.query(models.user)
-        .filter(models.user.password_reset_token_hash == token_hash)
+        db.query(models.User)
+        .filter(models.User.password_reset_token_hash == token_hash)
         .first()
     )
     if user is None or user.password_reset_expires_at is None:
@@ -795,8 +904,8 @@ def delete_user(
 ):
 
     user = (
-        db.query(models.user)
-        .filter(models.user.id == user_id)
+        db.query(models.User)
+        .filter(models.User.id == user_id)
         .first()
     )
 
@@ -806,15 +915,15 @@ def delete_user(
             detail="User not found",
         )
 
-    if user.is_super_admin or user.id == acting_admin_id:
+    if user.role == models.ROLE_SUPER_ADMIN or user.id == acting_admin_id:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="The main administrator account cannot be removed",
         )
 
     acting_admin = (
-        db.query(models.user)
-        .filter(models.user.id == acting_admin_id)
+        db.query(models.User)
+        .filter(models.User.id == acting_admin_id)
         .first()
     )
     if acting_admin is None:
@@ -824,11 +933,11 @@ def delete_user(
         )
 
     related_tasks = (
-        db.query(models.task)
+        db.query(models.Task)
         .filter(
             or_(
-                models.task.owner_id == user_id,
-                models.task.assignee_id == user_id,
+                models.Task.owner_id == user_id,
+                models.Task.assignee_id == user_id,
             )
         )
         .all()
@@ -872,10 +981,11 @@ def login_user(
     password: str,
     db: Session,
 ):
+    email = email.strip().lower()
 
     user = (
-        db.query(models.user)
-        .filter(models.user.email == email)
+        db.query(models.User)
+        .filter(func.lower(models.User.email) == email)
         .first()
     )
 

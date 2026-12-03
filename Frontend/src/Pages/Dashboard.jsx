@@ -63,16 +63,32 @@ function TaskActivityPanel({
 function Dashboard() {
   const { currentUser, isAdmin } = useAuth();
   const [tasks, setTasks] = useState([]);
+  const [taskSummary, setTaskSummary] = useState({
+    total: 0,
+    completed: 0,
+    pending: 0,
+  });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   useEffect(() => {
     let cancelled = false;
 
-    getTasks()
-      .then((data) => {
+    Promise.all([
+      getTasks({ pageSize: 1 }),
+      getTasks({ pageSize: 6, scope: "dashboard_mine" }),
+      isAdmin
+        ? getTasks({ pageSize: 6, scope: "dashboard_team" })
+        : Promise.resolve({ items: [] }),
+    ])
+      .then(([summary, mine, team]) => {
         if (!cancelled) {
-          setTasks(data);
+          setTaskSummary({
+            total: summary.total,
+            completed: summary.completed_count,
+            pending: summary.in_progress_count,
+          });
+          setTasks([...mine.items, ...team.items]);
         }
       })
       .catch((requestError) => {
@@ -89,13 +105,9 @@ function Dashboard() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [isAdmin]);
 
-  const total = tasks.length;
-  const completed = tasks.filter(
-    (task) => task.completed
-  ).length;
-  const pending = total - completed;
+  const { total, completed, pending } = taskSummary;
   const myTasks = tasks
     .filter(
       (task) =>

@@ -83,6 +83,9 @@ function AuthProvider({ children }) {
   };
 
   const isAuthenticated = Boolean(token);
+  const isAdmin = ["team_leader", "super_admin"].includes(
+    currentUser?.role
+  );
 
   return (
     <AuthContext.Provider
@@ -96,9 +99,7 @@ function AuthProvider({ children }) {
         updateCurrentUser,
         retryUserVerification,
         isAuthenticated,
-        isAdmin: Boolean(currentUser?.is_admin),
-        isTeamLeader: Boolean(currentUser?.is_team_leader),
-        isMainAdmin: Boolean(currentUser?.is_super_admin),
+        isAdmin,
       }}
     >
       {children}

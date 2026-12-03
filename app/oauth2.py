@@ -19,11 +19,6 @@ oauth2_scheme = OAuth2PasswordBearer(
     tokenUrl="users/token"
 )
 
-optional_oauth2_scheme = OAuth2PasswordBearer(
-    tokenUrl="users/token",
-    auto_error=False,
-)
-
 
 def create_access_token(data: dict):
     to_encode = data.copy()
@@ -80,8 +75,8 @@ def get_current_user(
             }
         )
 
-    user = db.query(models.user).filter(
-        models.user.id == user_id
+    user = db.query(models.User).filter(
+        models.User.id == user_id
     ).first()
 
     if user is None:
@@ -97,11 +92,12 @@ def get_current_user(
 
 
 def get_current_admin(
-    current_user: models.user = Depends(get_current_user),
+    current_user: models.User = Depends(get_current_user),
 ):
-    if not current_user.is_admin or (
-        not current_user.is_team_leader and not current_user.is_super_admin
-    ):
+    if current_user.role not in {
+        models.ROLE_TEAM_LEADER,
+        models.ROLE_SUPER_ADMIN,
+    }:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Team leader access is required",
@@ -111,9 +107,9 @@ def get_current_admin(
 
 
 def get_current_super_admin(
-    current_user: models.user = Depends(get_current_admin),
+    current_user: models.User = Depends(get_current_admin),
 ):
-    if not current_user.is_super_admin:
+    if current_user.role != models.ROLE_SUPER_ADMIN:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Manager administrator access is required",

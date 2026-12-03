@@ -32,13 +32,18 @@ function Login({ adminOnly = false }) {
       const user = await getCurrentUser();
 
       if (adminOnly) {
-        if (!user.is_admin) {
+        if (!["team_leader", "super_admin"].includes(user.role)) {
           logout();
           setError("This account does not have administrator access.");
           return;
         }
       }
-      navigate(user.is_admin ? "/admin" : "/dashboard", { replace: true });
+      navigate(
+        ["team_leader", "super_admin"].includes(user.role)
+          ? "/admin"
+          : "/dashboard",
+        { replace: true }
+      );
 
     } catch (error) {
       logout();

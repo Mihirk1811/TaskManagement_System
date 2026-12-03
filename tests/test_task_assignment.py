@@ -1,101 +1,35 @@
 from datetime import date, datetime, timedelta, timezone
 import re
-import smtplib
 
 import pytest
 from fastapi import HTTPException
-from fastapi.testclient import TestClient
 from pydantic import ValidationError
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
 from app import schemas
 from app import service
 from app.bootstrap_manager import bootstrap_manager
-from app.database import get_db
-from app.main import app
 from app.oauth2 import create_access_token
 from app.utils.password import hash_password, verify_password
 from app.tasks import email_tasks
 from app import models
 
 
-@pytest.fixture
-def db_session(monkeypatch):
-    engine = create_engine(
-        "sqlite://",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
-    models.Base.metadata.create_all(bind=engine)
-    session = sessionmaker(bind=engine)()
-
-    for user_id in (1, 2, 3):
-        session.add(
-            models.user(
-                id=user_id,
-                name=f"User {user_id}",
-                email=f"user{user_id}@example.com",
-                password="hashed",
-                is_admin=user_id == 1,
-                is_super_admin=user_id == 1,
-            )
-        )
-    session.commit()
-
-    monkeypatch.setattr(
-        service,
-        "delete_cached_task",
-        lambda **_: None,
-    )
-    monkeypatch.setattr(
-        service,
-        "delete_cached_user",
-        lambda _: None,
-    )
-    monkeypatch.setattr(
-        service,
-        "get_cached_task",
-        lambda **_: None,
-    )
-    monkeypatch.setattr(
-        service,
-        "set_cached_task",
-        lambda **_: None,
-    )
-
-    try:
-        yield session
-    finally:
-        session.close()
-        engine.dispose()
-
-
-@pytest.fixture
-def api_client(db_session):
-    def override_get_db():
-        yield db_session
-
-    app.dependency_overrides[get_db] = override_get_db
-    try:
-        yield TestClient(app)
-    finally:
-        app.dependency_overrides.pop(get_db, None)
-
-
 def test_assigned_task_is_visible_to_creator_and_assignee(db_session):
     task = service.create_task(
         db_session,
-        schemas.taskcreate(title="Review", assignee_id=2),
+        schemas.TaskCreate(title="Review", assignee_id=2),
         user_id=1,
         is_admin=True,
     )
 
-    assert [item.id for item in service.get_tasks(db_session, 1)] == [task.id]
-    assert [item.id for item in service.get_tasks(db_session, 2)] == [task.id]
-    assert service.get_tasks(db_session, 3) == []
-    assert schemas.taskresponse.model_validate(task).assignee.name == "User 2"
+    assert [item.id for item in service.get_tasks(db_session, 1).items] == [
+        task.id
+    ]
+    assert [item.id for item in service.get_tasks(db_session, 2).items] == [
+        task.id
+    ]
+    assert service.get_tasks(db_session, 3).items == []
+    assert schemas.TaskResponse.model_validate(task).assignee.name == "User 2"
 
 
 def test_task_cannot_be_assigned_to_missing_user_or_creator(db_session):
@@ -103,7 +37,7 @@ def test_task_cannot_be_assigned_to_missing_user_or_creator(db_session):
         with pytest.raises(HTTPException) as error:
             service.create_task(
                 db_session,
-                schemas.taskcreate(
+                schemas.TaskCreate(
                     title="Review",
                     assignee_id=assignee_id,
                 ),
@@ -117,7 +51,7 @@ def test_task_cannot_be_assigned_to_missing_user_or_creator(db_session):
 def test_task_deadline_is_saved_returned_and_updated(db_session):
     task = service.create_task(
         db_session,
-        schemas.taskcreate(
+        schemas.TaskCreate(
             title="Review",
             deadline=date(2026, 12, 15),
         ),
@@ -125,12 +59,12 @@ def test_task_deadline_is_saved_returned_and_updated(db_session):
     )
 
     assert task.deadline == date(2026, 12, 15)
-    assert schemas.taskresponse.model_validate(task).deadline == date(2026, 12, 15)
+    assert schemas.TaskResponse.model_validate(task).deadline == date(2026, 12, 15)
 
     updated = service.patch_task(
         db_session,
         task.id,
-        schemas.taskupdate(deadline=date(2026, 12, 20)),
+        schemas.TaskUpdate(deadline=date(2026, 12, 20)),
         user_id=1,
     )
 
@@ -140,13 +74,13 @@ def test_task_deadline_is_saved_returned_and_updated(db_session):
 @pytest.mark.parametrize(
     ("schema", "task_data"),
     [
-        (schemas.taskcreate, {"title": "Past deadline"}),
-        (schemas.taskupdate, {}),
+        (schemas.TaskCreate, {"title": "Past deadline"}),
+        (schemas.TaskUpdate, {}),
         (
-            schemas.admin_task_create,
+            schemas.AdminTaskCreate,
             {"title": "Past deadline", "assignee_id": 2},
         ),
-        (schemas.admin_task_create_all, {"title": "Past deadline"}),
+        (schemas.AdminTaskCreateAll, {"title": "Past deadline"}),
     ],
 )
 def test_task_schemas_reject_deadlines_in_the_past(schema, task_data):
@@ -157,7 +91,7 @@ def test_task_schemas_reject_deadlines_in_the_past(schema, task_data):
 def test_assignee_can_complete_but_cannot_edit_or_reassign(db_session):
     task = service.create_task(
         db_session,
-        schemas.taskcreate(title="Review", assignee_id=2),
+        schemas.TaskCreate(title="Review", assignee_id=2),
         user_id=1,
         is_admin=True,
     )
@@ -165,7 +99,7 @@ def test_assignee_can_complete_but_cannot_edit_or_reassign(db_session):
     updated = service.patch_task(
         db_session,
         task.id,
-        schemas.taskupdate(completed=True),
+        schemas.TaskUpdate(completed=True),
         user_id=2,
     )
     assert updated.completed is True
@@ -174,7 +108,7 @@ def test_assignee_can_complete_but_cannot_edit_or_reassign(db_session):
         service.patch_task(
             db_session,
             task.id,
-            schemas.taskupdate(title="Changed"),
+            schemas.TaskUpdate(title="Changed"),
             user_id=2,
         )
 
@@ -183,7 +117,7 @@ def test_assignee_can_complete_but_cannot_edit_or_reassign(db_session):
     reassigned = service.patch_task(
         db_session,
         task.id,
-        schemas.taskupdate(assignee_id=3),
+        schemas.TaskUpdate(assignee_id=3),
         user_id=1,
         is_admin=True,
     )
@@ -210,7 +144,15 @@ def test_assignment_api_flow(api_client, monkeypatch):
         headers={"Authorization": f"Bearer {owner_token}"},
     )
     assert response.status_code == 200
-    assert [user["id"] for user in response.json()] == [2, 3]
+    assert response.json()["total"] == 2
+    assert [user["id"] for user in response.json()["items"]] == [2, 3]
+
+    second_assignee_page = api_client.get(
+        "/users/assignees?page=2&page_size=1",
+        headers={"Authorization": f"Bearer {owner_token}"},
+    )
+    assert second_assignee_page.status_code == 200
+    assert [user["id"] for user in second_assignee_page.json()["items"]] == [3]
 
     response = api_client.post(
         "/admin/tasks",
@@ -232,7 +174,7 @@ def test_assignment_api_flow(api_client, monkeypatch):
         "/task/",
         headers={"Authorization": f"Bearer {assignee_token}"},
     )
-    assert [item["id"] for item in response.json()] == [task["id"]]
+    assert [item["id"] for item in response.json()["items"]] == [task["id"]]
 
     response = api_client.patch(
         f"/task/{task['id']}",
@@ -248,6 +190,155 @@ def test_assignment_api_flow(api_client, monkeypatch):
         json={"title": "Not allowed"},
     )
     assert response.status_code == 403
+
+
+def test_task_and_admin_list_endpoints_paginate_and_report_totals(
+    api_client,
+    db_session,
+):
+    admin_headers = {
+        "Authorization": f"Bearer {create_access_token({'user_id': 1})}"
+    }
+
+    created_tasks = [
+        service.create_task(
+            db_session,
+            schemas.TaskCreate(title=f"Task {index}"),
+            user_id=1,
+        )
+        for index in range(3)
+    ]
+    created_tasks[0].completed = True
+    db_session.commit()
+
+    task_page = api_client.get(
+        "/admin/tasks?page=1&page_size=2",
+        headers=admin_headers,
+    )
+    assert task_page.status_code == 200
+    assert task_page.json()["total"] == 3
+    assert task_page.json()["page"] == 1
+    assert task_page.json()["page_size"] == 2
+    assert task_page.json()["total_pages"] == 2
+    assert task_page.json()["completed_count"] == 1
+    assert task_page.json()["in_progress_count"] == 2
+    assert len(task_page.json()["items"]) == 2
+
+    second_task_page = api_client.get(
+        "/admin/tasks?page=2&page_size=2",
+        headers=admin_headers,
+    )
+    assert len(second_task_page.json()["items"]) == 1
+    assert not {
+        item["id"] for item in task_page.json()["items"]
+    }.intersection(
+        item["id"] for item in second_task_page.json()["items"]
+    )
+
+    db_session.query(models.User).filter_by(id=2).update(
+        {"role": models.ROLE_TEAM_LEADER}
+    )
+    db_session.commit()
+    user_page = api_client.get(
+        "/admin/users?page=1&page_size=1",
+        headers=admin_headers,
+    )
+    assert user_page.status_code == 200
+    assert user_page.json()["total"] == 3
+    assert user_page.json()["total_pages"] == 3
+    assert user_page.json()["team_leader_count"] == 1
+    assert user_page.json()["member_count"] == 1
+    assert len(user_page.json()["items"]) == 1
+
+    user_alias_page = api_client.get(
+        "/users/?page=2&page_size=2",
+        headers=admin_headers,
+    )
+    assert user_alias_page.status_code == 200
+    assert user_alias_page.json()["total"] == 3
+    assert len(user_alias_page.json()["items"]) == 1
+
+    invalid_page = api_client.get(
+        "/task/?page=0",
+        headers=admin_headers,
+    )
+    assert invalid_page.status_code == 422
+    invalid_page_size = api_client.get(
+        "/admin/users?page_size=101",
+        headers=admin_headers,
+    )
+    assert invalid_page_size.status_code == 422
+
+
+def test_task_pagination_scope_filters_before_counting(api_client, db_session):
+    task = service.create_task(
+        db_session,
+        schemas.TaskCreate(title="Assigned", assignee_id=2),
+        user_id=1,
+        is_admin=True,
+    )
+    service.create_task(
+        db_session,
+        schemas.TaskCreate(title="Owned but unassigned"),
+        user_id=2,
+    )
+    assignee_headers = {
+        "Authorization": f"Bearer {create_access_token({'user_id': 2})}"
+    }
+
+    response = api_client.get(
+        "/task/?scope=assigned_to_me&page=1&page_size=1",
+        headers=assignee_headers,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["total"] == 1
+    assert response.json()["items"][0]["id"] == task.id
+
+
+def test_deleted_user_token_is_rejected_by_task_and_user_routes(
+    api_client,
+    db_session,
+):
+    task = service.create_task(
+        db_session,
+        schemas.TaskCreate(title="Existing task"),
+        user_id=1,
+    )
+    deleted_user = models.User(
+        id=99,
+        name="Deleted user",
+        email="deleted@example.com",
+        password="hashed",
+    )
+    db_session.add(deleted_user)
+    db_session.commit()
+    token = create_access_token({"user_id": deleted_user.id})
+    db_session.delete(deleted_user)
+    db_session.commit()
+
+    headers = {"Authorization": f"Bearer {token}"}
+    responses = (
+        api_client.get("/task/", headers=headers),
+        api_client.get(f"/task/{task.id}", headers=headers),
+        api_client.delete(f"/task/{task.id}", headers=headers),
+        api_client.post(
+            "/users/",
+            headers=headers,
+            json={
+                "name": "Another user",
+                "email": "another@example.com",
+                "password": "password123",
+            },
+        ),
+    )
+
+    assert [response.status_code for response in responses] == [
+        401,
+        401,
+        401,
+        401,
+    ]
 
 
 def test_regular_user_cannot_assign_tasks_or_view_admin_data(api_client):
@@ -343,13 +434,13 @@ def test_team_leader_only_sees_and_manages_tasks_they_created(
     service.update_team_leader_role(db_session, 2, "team_leader")
     leader_task = service.create_task(
         db_session,
-        schemas.taskcreate(title="Leader task"),
+        schemas.TaskCreate(title="Leader task"),
         user_id=2,
         is_admin=True,
     )
     main_admin_task = service.create_task(
         db_session,
-        schemas.taskcreate(title="Main admin task"),
+        schemas.TaskCreate(title="Main admin task"),
         user_id=1,
         is_admin=True,
     )
@@ -359,14 +450,16 @@ def test_team_leader_only_sees_and_manages_tasks_they_created(
 
     response = api_client.get("/admin/tasks", headers=leader_headers)
     assert response.status_code == 200
-    assert [task["id"] for task in response.json()] == [leader_task.id]
+    assert [task["id"] for task in response.json()["items"]] == [
+        leader_task.id
+    ]
 
     main_admin_headers = {
         "Authorization": f"Bearer {create_access_token({'user_id': 1})}"
     }
     response = api_client.get("/admin/tasks", headers=main_admin_headers)
     assert response.status_code == 200
-    assert {task["id"] for task in response.json()} == {
+    assert {task["id"] for task in response.json()["items"]} == {
         leader_task.id,
         main_admin_task.id,
     }
@@ -383,7 +476,7 @@ def test_team_leader_only_sees_and_manages_tasks_they_created(
         headers=leader_headers,
     )
     assert response.status_code == 404
-    assert db_session.get(models.task, main_admin_task.id) is not None
+    assert db_session.get(models.Task, main_admin_task.id) is not None
 
 
 def test_admin_assignment_and_reassignment_notify_the_assignee(
@@ -446,6 +539,29 @@ def test_assignment_email_identifies_the_team_leader(monkeypatch):
     assert "Deadline: 2026-12-15" in body
 
 
+def test_password_reset_email_task_sends_reset_link(monkeypatch):
+    sent_emails = []
+    monkeypatch.setattr(
+        email_tasks,
+        "_send_email",
+        lambda recipient, subject, body: sent_emails.append(
+            (recipient, subject, body)
+        ),
+    )
+
+    result = email_tasks.send_password_reset_email.run(
+        recipient_email="member@example.com",
+        username="Member Name",
+        reset_url="https://example.com/reset-password?token=secret",
+    )
+
+    recipient, subject, body = sent_emails[0]
+    assert result == {"status": "success"}
+    assert recipient == "member@example.com"
+    assert subject == "Reset your Taskflow password"
+    assert "https://example.com/reset-password?token=secret" in body
+
+
 def test_main_admin_can_promote_team_leaders_but_leaders_cannot_manage_roles(
     api_client,
 ):
@@ -456,8 +572,7 @@ def test_main_admin_can_promote_team_leaders_but_leaders_cannot_manage_roles(
         json={"role": "team_leader"},
     )
     assert response.status_code == 200
-    assert response.json()["is_admin"] is True
-    assert response.json()["is_team_leader"] is True
+    assert response.json()["role"] == "team_leader"
 
     response = api_client.patch(
         "/admin/users/3/role",
@@ -491,12 +606,12 @@ def test_main_admin_can_remove_member_and_preserve_related_tasks(
 ):
     task_owned_by_member = service.create_task(
         db_session,
-        schemas.taskcreate(title="Member task"),
+        schemas.TaskCreate(title="Member task"),
         user_id=2,
     )
     task_assigned_to_member = service.create_task(
         db_session,
-        schemas.taskcreate(title="Assigned task", assignee_id=2),
+        schemas.TaskCreate(title="Assigned task", assignee_id=2),
         user_id=1,
         is_admin=True,
     )
@@ -510,7 +625,7 @@ def test_main_admin_can_remove_member_and_preserve_related_tasks(
 
     assert response.status_code == 200
     assert response.json()["tasks_preserved"] == 2
-    assert db_session.query(models.user).filter_by(id=2).first() is None
+    assert db_session.query(models.User).filter_by(id=2).first() is None
 
     db_session.refresh(task_owned_by_member)
     db_session.refresh(task_assigned_to_member)
@@ -532,7 +647,7 @@ def test_manager_bootstrap_promotes_existing_user_without_losing_tasks(
 ):
     task = service.create_task(
         db_session,
-        schemas.taskcreate(title="Keep this task"),
+        schemas.TaskCreate(title="Keep this task"),
         user_id=2,
     )
     monkeypatch.setattr("app.bootstrap_manager.delete_cached_user", lambda _: None)
@@ -544,51 +659,106 @@ def test_manager_bootstrap_promotes_existing_user_without_losing_tasks(
     )
 
     assert manager.id == 2
-    assert manager.is_admin is True
-    assert manager.is_team_leader is False
-    assert manager.is_super_admin is True
+    assert manager.role == models.ROLE_SUPER_ADMIN
     assert verify_password("new-secure-password", manager.password)
-    assert db_session.query(models.task).filter_by(id=task.id).one()
+    assert db_session.query(models.Task).filter_by(id=task.id).one()
 
 
-def test_registration_delivers_welcome_email_without_redis(
+def test_registration_queues_welcome_email_with_celery(
     api_client,
     monkeypatch,
 ):
-    delivered = []
+    queued = []
     monkeypatch.setattr(
-        email_tasks,
-        "_send_email",
-        lambda recipient, subject, body: delivered.append(
-            (recipient, subject, body)
-        ),
+        email_tasks.send_welcome_email,
+        "delay",
+        lambda **kwargs: queued.append(kwargs),
     )
 
     response = api_client.post(
         "/users/register",
         json={
             "name": "New User",
-            "email": "new-user@example.com",
+            "email": "New-User@Example.com",
             "password": "secure-password",
         },
     )
 
     assert response.status_code == 201
     assert response.json()["email"] == "new-user@example.com"
-    assert delivered[0][0] == "new-user@example.com"
-    assert delivered[0][1] == "Welcome to Task Management App"
-    assert "New User" in delivered[0][2]
+    assert queued == [
+        {
+            "user_email": "new-user@example.com",
+            "username": "New User",
+        }
+    ]
 
 
-def test_registration_succeeds_when_welcome_email_fails(
+def test_email_is_lowercase_unique_and_login_is_case_insensitive(
+    api_client,
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        email_tasks.send_welcome_email,
+        "delay",
+        lambda **kwargs: None,
+    )
+
+    response = api_client.post(
+        "/users/register",
+        json={
+            "name": "Mihir Example",
+            "email": "Mihir@Example.com",
+            "password": "secure-password",
+        },
+    )
+    assert response.status_code == 201
+    assert response.json()["email"] == "mihir@example.com"
+
+    duplicate_response = api_client.post(
+        "/users/register",
+        json={
+            "name": "Other Example",
+            "email": "mihir@example.com",
+            "password": "secure-password",
+        },
+    )
+    assert duplicate_response.status_code == 409
+
+    login_response = api_client.post(
+        "/users/token",
+        data={
+            "username": "MIHIR@EXAMPLE.COM",
+            "password": "secure-password",
+        },
+    )
+    assert login_response.status_code == 200
+
+    current_user_response = api_client.get(
+        "/users/me",
+        headers={
+            "Authorization": (
+                f"Bearer {login_response.json()['access_token']}"
+            )
+        },
+    )
+    assert current_user_response.status_code == 200
+    assert current_user_response.json()["role"] == "member"
+
+
+def test_registration_succeeds_when_welcome_email_cannot_be_queued(
     api_client,
     monkeypatch,
     caplog,
 ):
-    def fail_to_send(*args, **kwargs):
-        raise smtplib.SMTPException("SMTP unavailable")
+    def fail_to_queue(**kwargs):
+        raise email_tasks.OperationalError("Broker unavailable")
 
-    monkeypatch.setattr(email_tasks, "_send_email", fail_to_send)
+    monkeypatch.setattr(
+        email_tasks.send_welcome_email,
+        "delay",
+        fail_to_queue,
+    )
 
     response = api_client.post(
         "/users/register",
@@ -600,13 +770,13 @@ def test_registration_succeeds_when_welcome_email_fails(
     )
 
     assert response.status_code == 201
-    assert "Welcome email delivery failed" in caplog.text
+    assert "Welcome email could not be queued" in caplog.text
 
 
 def test_registration_requires_a_full_name(api_client, monkeypatch):
     monkeypatch.setattr(
-        email_tasks,
-        "_send_email",
+        email_tasks.send_welcome_email,
+        "delay",
         lambda *args, **kwargs: None,
     )
     response = api_client.post(
@@ -641,7 +811,7 @@ def test_user_can_update_profile(api_client, db_session):
         headers=headers,
         json={
             "name": "Updated Member",
-            "email": "updated-member@example.com",
+            "email": "Updated-Member@Example.com",
             "bio": "  Working with the team.  ",
         },
     )
@@ -650,7 +820,7 @@ def test_user_can_update_profile(api_client, db_session):
     assert response.json()["name"] == "Updated Member"
     assert response.json()["email"] == "updated-member@example.com"
     assert response.json()["bio"] == "Working with the team."
-    assert db_session.query(models.user).filter_by(id=2).one().bio == (
+    assert db_session.query(models.User).filter_by(id=2).one().bio == (
         "Working with the team."
     )
 
@@ -665,7 +835,7 @@ def test_profile_update_rejects_an_email_used_by_another_user(api_client):
         headers=headers,
         json={
             "name": "Updated Member",
-            "email": "user3@example.com",
+            "email": "USER3@EXAMPLE.COM",
             "bio": None,
         },
     )
@@ -673,11 +843,33 @@ def test_profile_update_rejects_an_email_used_by_another_user(api_client):
     assert response.status_code == 409
 
 
+def test_admin_user_update_normalizes_email(api_client, db_session):
+    headers = {
+        "Authorization": f"Bearer {create_access_token({'user_id': 1})}"
+    }
+
+    response = api_client.put(
+        "/users/2",
+        headers=headers,
+        json={
+            "name": "Updated Member",
+            "email": "Updated-Member@Example.com",
+            "password": "new-secure-password",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["email"] == "updated-member@example.com"
+    assert db_session.query(models.User).filter_by(id=2).one().email == (
+        "updated-member@example.com"
+    )
+
+
 def test_user_can_change_password_with_their_current_password(
     api_client,
     db_session,
 ):
-    user = db_session.query(models.user).filter_by(id=2).one()
+    user = db_session.query(models.User).filter_by(id=2).one()
     user.password = hash_password("current-password")
     db_session.commit()
     headers = {
@@ -696,7 +888,7 @@ def test_user_can_change_password_with_their_current_password(
     assert response.status_code == 200
     assert verify_password(
         "new-secure-password",
-        db_session.query(models.user).filter_by(id=2).one().password,
+        db_session.query(models.User).filter_by(id=2).one().password,
     )
 
 
@@ -705,13 +897,11 @@ def test_password_reset_link_is_generic_single_use_and_expires(
     db_session,
     monkeypatch,
 ):
-    delivered = []
+    queued = []
     monkeypatch.setattr(
-        email_tasks,
-        "_send_email",
-        lambda recipient, subject, body: delivered.append(
-            (recipient, subject, body)
-        ),
+        email_tasks.send_password_reset_email,
+        "delay",
+        lambda **kwargs: queued.append(kwargs),
     )
 
     unknown_response = api_client.post(
@@ -726,11 +916,10 @@ def test_password_reset_link_is_generic_single_use_and_expires(
     assert unknown_response.status_code == 202
     assert response.status_code == 202
     assert response.json() == unknown_response.json()
-    assert delivered[0][0] == "user2@example.com"
-    assert delivered[0][1] == "Reset your Taskflow password"
+    assert queued[0]["recipient_email"] == "user2@example.com"
     token = re.search(
         r"/reset-password\?token=([A-Za-z0-9_-]+)",
-        delivered[0][2],
+        queued[0]["reset_url"],
     ).group(1)
 
     reset_response = api_client.post(
@@ -746,21 +935,21 @@ def test_password_reset_link_is_generic_single_use_and_expires(
     assert repeated_response.status_code == 400
     assert verify_password(
         "new-secure-password",
-        db_session.query(models.user).filter_by(id=2).one().password,
+        db_session.query(models.User).filter_by(id=2).one().password,
     )
 
     api_client.post(
         "/users/forgot-password",
         json={"email": "user2@example.com"},
     )
-    reset_user = db_session.query(models.user).filter_by(id=2).one()
+    reset_user = db_session.query(models.User).filter_by(id=2).one()
     reset_user.password_reset_expires_at = (
         datetime.now(timezone.utc) - timedelta(minutes=1)
     )
     db_session.commit()
     expired_token = re.search(
         r"/reset-password\?token=([A-Za-z0-9_-]+)",
-        delivered[-1][2],
+        queued[-1]["reset_url"],
     ).group(1)
     expired_response = api_client.post(
         "/users/reset-password",
