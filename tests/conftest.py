@@ -6,9 +6,10 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 
-from app import models, service
+from app import models
 from app.database import Base, get_db
 from app.main import app
+from app.service import service
 
 
 @pytest.fixture(scope="session")

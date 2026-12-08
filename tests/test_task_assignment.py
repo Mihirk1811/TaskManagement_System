@@ -7,7 +7,7 @@ from pydantic import ValidationError
 
 import app.bootstrap_manager as bootstrap_manager_module
 from app import schemas
-from app import service
+from app.service import service
 from app.bootstrap_manager import bootstrap_manager
 from app.oauth2 import create_access_token
 from app.utils.password import hash_password, verify_password

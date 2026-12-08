@@ -1,5 +1,5 @@
 from app.cache import task_cache
-from app import service
+from app.service import service
 
 
 class FakeRedis:

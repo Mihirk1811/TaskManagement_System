@@ -2,6 +2,7 @@
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { getTasks, patchTask } from "../Services/taskservice";
 import { Link } from "react-router-dom";
+import { CalendarDays, Plus } from "lucide-react";
 import { getApiErrorMessage } from "../Services/api";
 import { useAuth } from "../context/Authcontext.js";
 import PriorityBadge from "../components/PriorityBadge";
@@ -37,6 +38,7 @@ const TaskActivityPanel = memo(function TaskActivityPanel({
       }),
     [filter, tasks]
   );
+  const filterLabel = filter === "pending" ? "in progress" : filter;
 
   return (
     <section className="activity-panel" aria-label={title}>
@@ -50,7 +52,7 @@ const TaskActivityPanel = memo(function TaskActivityPanel({
       <div className="task-filter-tabs" role="group" aria-label={`${title} status filter`}>
         {[
           ["all", "All"],
-          ["pending", "Pending"],
+          ["pending", "In progress"],
           ["completed", "Completed"],
         ].map(([value, label]) => {
           return (
@@ -67,9 +69,21 @@ const TaskActivityPanel = memo(function TaskActivityPanel({
         })}
       </div>
       {tasks.length === 0 ? (
-        <p className="empty-state">{emptyMessage}</p>
+        <div className="task-empty-state" role="status">
+          <span className="task-empty-icon" aria-hidden="true">✓</span>
+          <div>
+            <h3>Nothing on your list yet</h3>
+            <p>{emptyMessage}</p>
+          </div>
+        </div>
       ) : filteredTasks.length === 0 ? (
-        <p className="empty-state">No {filter} tasks in this view.</p>
+        <div className="task-empty-state" role="status">
+          <span className="task-empty-icon" aria-hidden="true">✓</span>
+          <div>
+            <h3>No {filterLabel} tasks</h3>
+            <p>Try another filter to see more of your work.</p>
+          </div>
+        </div>
       ) : (
         <div className="activity-list">
           {filteredTasks.map((task) => {
@@ -113,7 +127,7 @@ const TaskActivityPanel = memo(function TaskActivityPanel({
                     <span className="activity-deadline">{task.deadline}</span>
                   )}
                   <span className={`task-status${task.completed ? " is-complete" : ""}`}>
-                    {task.completed ? "Completed" : "Pending"}
+                    {task.completed ? "Completed" : "In progress"}
                   </span>
                 </div>
               </article>
@@ -199,6 +213,12 @@ function Dashboard() {
   }, []);
 
   const { total, completed, pending } = taskSummary;
+  const today = new Intl.DateTimeFormat(undefined, {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+  }).format(new Date());
   const myTasks = useMemo(
     () =>
       tasks
@@ -228,16 +248,22 @@ function Dashboard() {
   return (
     <div className="dashboard">
       <div className="dashboard-heading">
-        <div>
+        <div className="dashboard-welcome">
+          <p className="eyebrow">YOUR WORKSPACE</p>
           <h1>Welcome back, {currentUser?.name || "there"}!</h1>
-          <p>Here are your tasks for today.</p>
+          <p>Here's what's happening with your work today.</p>
+          <span className="dashboard-date">
+            <CalendarDays size={16} aria-hidden="true" />
+            {today}
+          </span>
         </div>
         <Link
           className="dashboard-action"
           to="/create-task"
           state={{ from: "/dashboard" }}
         >
-          + New task
+          <Plus size={18} strokeWidth={2.5} aria-hidden="true" />
+          <span>New task</span>
         </Link>
       </div>
 
@@ -257,7 +283,7 @@ function Dashboard() {
         <div className="stat-card">
           <span className="stat-card-icon pending-icon" aria-hidden="true">◷</span>
           <div>
-            <h3>Pending Tasks</h3>
+            <h3>In Progress</h3>
             <h2>{pending}</h2>
           </div>
         </div>
