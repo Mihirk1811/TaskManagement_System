@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Bot, LoaderCircle, Send, Sparkles, X } from "lucide-react";
 import { getApiErrorMessage } from "../Services/api";
-import { sendAIMessage } from "../Services/aiservice";
+import { streamAIMessage } from "../Services/aiservice";
 import "./AIChatWidget.css";
+
+const LazyMarkdownMessage = lazy(() => import("./MarkdownMessage"));
 
 const initialMessage = {
   role: "assistant",
@@ -17,6 +19,9 @@ function AIChatWidget() {
   const messagesEndRef = useRef(null);
   const inputRef = useRef(null);
   const triggerRef = useRef(null);
+  const nextMessageId = useRef(0);
+  const pendingStreamText = useRef("");
+  const streamFrame = useRef(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -25,7 +30,9 @@ function AIChatWidget() {
   }, [isOpen]);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    messagesEndRef.current?.scrollIntoView({
+      behavior: isSending ? "auto" : "smooth",
+    });
   }, [isOpen, isSending, messages]);
 
   useEffect(() => {
@@ -44,6 +51,31 @@ function AIChatWidget() {
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [isOpen]);
 
+  const appendStreamText = (responseId, text) => {
+    if (!text) {
+      return;
+    }
+
+    setMessages((currentMessages) =>
+      currentMessages.map((currentMessage) =>
+        currentMessage.id === responseId
+          ? { ...currentMessage, content: currentMessage.content + text }
+          : currentMessage
+      )
+    );
+  };
+
+  const flushStreamText = (responseId) => {
+    if (streamFrame.current !== null) {
+      cancelAnimationFrame(streamFrame.current);
+      streamFrame.current = null;
+    }
+
+    const remainingText = pendingStreamText.current;
+    pendingStreamText.current = "";
+    appendStreamText(responseId, remainingText);
+  };
+
   const handleSubmit = async (event) => {
     event.preventDefault();
     const message = input.trim();
@@ -51,28 +83,63 @@ function AIChatWidget() {
       return;
     }
 
+    const responseId = nextMessageId.current++;
+    pendingStreamText.current = "";
+    streamFrame.current = null;
     setInput("");
     setMessages((currentMessages) => [
       ...currentMessages,
       { role: "user", content: message },
+      {
+        id: responseId,
+        role: "assistant",
+        content: "",
+      },
     ]);
     setIsSending(true);
 
     try {
-      const reply = await sendAIMessage(message);
-      setMessages((currentMessages) => [
-        ...currentMessages,
-        { role: "assistant", content: reply },
-      ]);
+      await streamAIMessage(message, (chunk) => {
+        pendingStreamText.current += chunk;
+
+        if (streamFrame.current !== null) {
+          return;
+        }
+
+        streamFrame.current = requestAnimationFrame(() => {
+          streamFrame.current = null;
+          const nextText = pendingStreamText.current;
+          pendingStreamText.current = "";
+          appendStreamText(responseId, nextText);
+        });
+      });
+      flushStreamText(responseId);
     } catch (error) {
-      setMessages((currentMessages) => [
-        ...currentMessages,
-        {
-          role: "assistant",
-          isError: true,
-          content: getApiErrorMessage(error, "Unable to get an AI response."),
-        },
-      ]);
+      flushStreamText(responseId);
+
+      const errorMessage = {
+        id: nextMessageId.current++,
+        role: "assistant",
+        isError: true,
+        content: getApiErrorMessage(error, "Unable to get an AI response."),
+      };
+
+      setMessages((currentMessages) => {
+        const response = currentMessages.find(
+          (currentMessage) => currentMessage.id === responseId
+        );
+        const messagesWithResponse =
+          response && !response.content
+            ? currentMessages.filter(
+                (currentMessage) => currentMessage.id !== responseId
+              )
+            : currentMessages;
+
+        return [
+          ...messagesWithResponse,
+          errorMessage,
+        ];
+      });
     } finally {
       setIsSending(false);
       inputRef.current?.focus();
@@ -116,12 +183,18 @@ function AIChatWidget() {
             {messages.map((message, index) => (
               <div
                 className={`ai-chat-message ai-chat-message-${message.role}${message.isError ? " is-error" : ""}`}
-                key={`${message.role}-${index}`}
+                key={message.id ?? `${message.role}-${index}`}
               >
-                {message.content}
+                {message.role === "assistant" && !message.isError ? (
+                  <Suspense fallback={message.content}>
+                    <LazyMarkdownMessage content={message.content} />
+                  </Suspense>
+                ) : (
+                  message.content
+                )}
               </div>
             ))}
-            {isSending && (
+            {isSending && !messages[messages.length - 1]?.content && (
               <div className="ai-chat-message ai-chat-message-assistant ai-chat-typing">
                 <LoaderCircle size={16} aria-hidden="true" />
                 <span>Thinking...</span>

@@ -136,7 +136,6 @@
   font-size: 13px;
   line-height: 1.55;
   overflow-wrap: anywhere;
-  white-space: pre-wrap;
 }
 
 .ai-chat-message-assistant {
@@ -152,12 +151,47 @@
   border-bottom-right-radius: 5px;
   background: #5146e5;
   color: #fff;
+  white-space: pre-wrap;
 }
 
 .ai-chat-message.is-error {
   border-color: #efb4b4;
   background: #fff1f1;
   color: #9c2828;
+}
+
+.ai-chat-markdown > :first-child {
+  margin-top: 0;
+}
+
+.ai-chat-markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.ai-chat-markdown p {
+  margin: 0 0 0.65em;
+}
+
+.ai-chat-markdown ul,
+.ai-chat-markdown ol {
+  margin: 0 0 0.65em;
+  padding-left: 1.4em;
+}
+
+.ai-chat-markdown li + li {
+  margin-top: 0.25em;
+}
+
+.ai-chat-markdown pre {
+  overflow-x: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--theme-border);
+  border-radius: 9px;
+  background: var(--theme-surface);
+}
+
+.ai-chat-markdown code {
+  font-family: Consolas, "Courier New", monospace;
 }
 
 .ai-chat-typing {
