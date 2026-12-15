@@ -16,8 +16,11 @@ from ..oauth2 import create_access_token
 
 from ..cache.task_cache import (
     get_cached_task,
+    get_cached_task_list,
     set_cached_task,
+    set_cached_task_list,
     delete_cached_task,
+    delete_cached_task_lists,
 )
 from ..cache.user_cache import (
     get_cached_users,
@@ -25,6 +28,8 @@ from ..cache.user_cache import (
     get_cached_user,
     set_cached_user,
     delete_cached_user,
+    get_cached_admin_users,
+    set_cached_admin_users,
 )
 
 logger = logging.getLogger(__name__)
@@ -66,6 +71,7 @@ def _invalidate_task_caches(
     for user_id in user_ids - {None}:
         delete_cached_task(user_id=user_id, task_id=task_id)
         delete_cached_user(user_id)
+    delete_cached_task_lists()
 
 
 # ==========================================================
@@ -138,6 +144,14 @@ def get_tasks(
     page_size: int = 20,
     scope: str = "all",
 ):
+    cached_tasks = get_cached_task_list(
+        user_id=user_id,
+        scope=scope,
+        page=page,
+        page_size=page_size,
+    )
+    if cached_tasks is not None:
+        return schemas.TaskPaginatedResponse.model_validate(cached_tasks)
 
     query = db.query(models.Task).options(
         joinedload(models.Task.owner),
@@ -189,7 +203,7 @@ def get_tasks(
         .all()
     )
 
-    return schemas.TaskPaginatedResponse(
+    response = schemas.TaskPaginatedResponse(
         items=items,
         total=total,
         page=page,
@@ -198,6 +212,14 @@ def get_tasks(
         completed_count=completed_count,
         in_progress_count=in_progress_count,
     )
+    set_cached_task_list(
+        user_id=user_id,
+        scope=scope,
+        page=page,
+        page_size=page_size,
+        task_list_data=response.model_dump(mode="json"),
+    )
+    return response
 
 
 # GET TASK BY ID WITH REDIS CACHING
@@ -431,6 +453,10 @@ def get_admin_users(
     page: int = 1,
     page_size: int = 20,
 ):
+    cached_users = get_cached_admin_users(page, page_size)
+    if cached_users is not None:
+        return schemas.UserPaginatedResponse.model_validate(cached_users)
+
     query = db.query(models.User)
     total = query.count()
     team_leader_count = query.filter(
@@ -446,7 +472,7 @@ def get_admin_users(
         .all()
     )
 
-    return schemas.UserPaginatedResponse(
+    response = schemas.UserPaginatedResponse(
         items=items,
         total=total,
         page=page,
@@ -455,6 +481,12 @@ def get_admin_users(
         team_leader_count=team_leader_count,
         member_count=member_count,
     )
+    set_cached_admin_users(
+        page,
+        page_size,
+        response.model_dump(mode="json"),
+    )
+    return response
 
 
 def get_admin_tasks(
@@ -463,6 +495,16 @@ def get_admin_tasks(
     page: int = 1,
     page_size: int = 20,
 ):
+    cached_tasks = get_cached_task_list(
+        user_id=None,
+        scope="admin",
+        page=page,
+        page_size=page_size,
+        owner_id=owner_id,
+    )
+    if cached_tasks is not None:
+        return schemas.TaskPaginatedResponse.model_validate(cached_tasks)
+
     query = db.query(models.Task).options(
         joinedload(models.Task.owner),
         joinedload(models.Task.assignee),
@@ -483,7 +525,7 @@ def get_admin_tasks(
         .all()
     )
 
-    return schemas.TaskPaginatedResponse(
+    response = schemas.TaskPaginatedResponse(
         items=items,
         total=total,
         page=page,
@@ -492,6 +534,15 @@ def get_admin_tasks(
         completed_count=completed_count,
         in_progress_count=in_progress_count,
     )
+    set_cached_task_list(
+        user_id=None,
+        scope="admin",
+        page=page,
+        page_size=page_size,
+        owner_id=owner_id,
+        task_list_data=response.model_dump(mode="json"),
+    )
+    return response
 
 
 def update_team_leader_role(

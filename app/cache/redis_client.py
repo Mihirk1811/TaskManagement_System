@@ -74,6 +74,23 @@ def execute_cache_command(
     return result
 
 
+def delete_matching_cache_keys(pattern: str) -> int:
+    def delete_matches() -> int:
+        keys = list(redis_client.scan_iter(match=pattern))
+        if not keys:
+            return 0
+        return redis_client.delete(*keys)
+
+    result = execute_cache_command(
+        pattern,
+        "deletion",
+        delete_matches,
+    )
+    if result is not None:
+        logger.info("CACHE DELETE | pattern=%s | keys=%s", pattern, result)
+    return result or 0
+
+
 def check_redis_connection() -> bool:
     try:
         redis_client.ping()

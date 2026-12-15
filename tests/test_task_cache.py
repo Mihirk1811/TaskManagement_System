@@ -30,6 +30,27 @@ def test_task_cache_round_trip_and_invalidation(monkeypatch):
     assert task_cache.get_cached_task(7, 4) is None
 
 
+def test_task_list_cache_round_trip(monkeypatch):
+    fake_redis = FakeRedis()
+    monkeypatch.setattr(task_cache, "redis_client", fake_redis)
+    task_list = {"items": [{"id": 4}], "total": 1}
+
+    task_cache.set_cached_task_list(
+        user_id=7,
+        scope="dashboard_mine",
+        page=1,
+        page_size=20,
+        task_list_data=task_list,
+    )
+
+    assert task_cache.get_cached_task_list(
+        user_id=7,
+        scope="dashboard_mine",
+        page=1,
+        page_size=20,
+    ) == task_list
+
+
 def test_get_task_cache_hit_skips_database(monkeypatch):
     task = {"id": 4, "title": "Example"}
     monkeypatch.setattr(

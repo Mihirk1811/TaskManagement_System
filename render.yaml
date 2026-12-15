@@ -1,0 +1,7 @@
+services:
+  - type: web
+    name: task-management-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    preDeployCommand: alembic upgrade heads
+    healthCheckPath: /

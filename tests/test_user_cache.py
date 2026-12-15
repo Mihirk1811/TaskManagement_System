@@ -35,6 +35,16 @@ def test_user_cache_round_trip_and_invalidation(monkeypatch):
     assert user_cache.get_cached_users() is None
 
 
+def test_admin_user_list_cache_round_trip(monkeypatch):
+    fake_redis = FakeRedis()
+    monkeypatch.setattr(user_cache, "redis_client", fake_redis)
+    users = {"items": [{"id": 7}], "total": 1}
+
+    user_cache.set_cached_admin_users(1, 20, users)
+
+    assert user_cache.get_cached_admin_users(1, 20) == users
+
+
 def test_redis_timeout_skips_following_cache_commands(monkeypatch):
     from app.cache import redis_client as redis_state
 

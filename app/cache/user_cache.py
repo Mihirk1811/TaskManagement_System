@@ -2,11 +2,61 @@ import json
 import logging
 
 from app.config import settings
-from .redis_client import execute_cache_command, redis_client
+from .redis_client import (
+    delete_matching_cache_keys,
+    execute_cache_command,
+    redis_client,
+)
 
 
 # Create logger to track Redis cache operations and errors
 logger = logging.getLogger(__name__)
+
+
+def get_cached_admin_users(page: int, page_size: int) -> dict | None:
+    key = f"users:admin:{page}:{page_size}"
+    cached_data = execute_cache_command(
+        key,
+        "read",
+        lambda: redis_client.get(key),
+    )
+    if cached_data is None:
+        logger.info("CACHE MISS | key=%s", key)
+        return None
+    try:
+        result = json.loads(cached_data)
+    except (ValueError, TypeError):
+        logger.warning("Invalid cached admin user list | key=%s", key)
+        return None
+    if not isinstance(result, dict):
+        logger.warning("Invalid cached admin user list | key=%s", key)
+        return None
+    logger.info("CACHE HIT | key=%s", key)
+    return result
+
+
+def set_cached_admin_users(page: int, page_size: int, users: dict) -> None:
+    key = f"users:admin:{page}:{page_size}"
+    try:
+        serialized_users = json.dumps(users)
+    except TypeError as error:
+        logger.warning("Redis cache write failed | key=%s | error=%s", key, error)
+        return
+    result = execute_cache_command(
+        key,
+        "write",
+        lambda: redis_client.setex(
+            key,
+            settings.REDIS_TTL,
+            serialized_users,
+        ),
+    )
+    if result is not None:
+        logger.info("CACHE SET | key=%s", key)
+
+
+def delete_cached_admin_users() -> None:
+    delete_matching_cache_keys("users:admin:*")
 
 
 # Used to get all users from Redis cache.
@@ -120,3 +170,4 @@ def delete_cached_user(user_id: int) -> None:
             user_key,
             users_key,
         )
+    delete_cached_admin_users()
