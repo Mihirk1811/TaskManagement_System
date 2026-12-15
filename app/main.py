@@ -6,6 +6,7 @@ from .database import verify_database_connection
 from .config import settings
 from .middleware.request_middleware import request_tracking_middleware
 from .router import admin
+from .router import ai
 
 from .router import task
 from .router import user
@@ -40,6 +41,7 @@ app.add_middleware(
 app.include_router(task.router)
 app.include_router(user.router)
 app.include_router(admin.router)
+app.include_router(ai.router)
 
 @app.get("/")
 def root():

@@ -20,6 +20,7 @@ import ProtectedRoute from "./components/Protectedroute";
 import GuestRoute from "./components/Guestroute";
 import Navbar from "./components/navbar";
 import AdminRoute from "./components/Adminroute";
+import AIChatWidget from "./components/AIChatWidget";
 
 function DefaultRoute() {
   const { isAuthenticated, currentUser, userLoading } = useAuth();
@@ -37,11 +38,12 @@ function DefaultRoute() {
 }
 
 function AppRoutes() {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, userLoading, userError } = useAuth();
 
   return (
     <>
         <Navbar />
+        {isAuthenticated && !userLoading && !userError && <AIChatWidget />}
         <div className={`app-content${isAuthenticated ? " has-sidebar" : ""}`}>
           <Routes>
           <Route path="/" element={<DefaultRoute />} />

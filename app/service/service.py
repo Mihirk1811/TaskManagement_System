@@ -7,19 +7,19 @@ from fastapi import HTTPException, status
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session, joinedload
 
-from . import schemas
-from . import models
-from .utils.password import hash_password, verify_password
-from .oauth2 import create_access_token
+from .. import schemas
+from .. import models
+from ..utils.password import hash_password, verify_password
+from ..oauth2 import create_access_token
 
 # Redis cache functions                                 
 
-from .cache.task_cache import (
+from ..cache.task_cache import (
     get_cached_task,
     set_cached_task,
     delete_cached_task,
 )
-from .cache.user_cache import (
+from ..cache.user_cache import (
     get_cached_users,
     set_cached_users,
     get_cached_user,

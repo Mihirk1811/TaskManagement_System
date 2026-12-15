@@ -102,64 +102,76 @@ function Tasks() {
 
   return (
     <div className="tasks-container">
-
-      <h1>My Tasks</h1>
-      <Link className="dashboard-action" to="/create-task" state={{ from: "/tasks" }}>
-        Create task
-      </Link>
+      <header className="tasks-page-heading">
+        <div>
+          <p className="eyebrow">PERSONAL WORKSPACE</p>
+          <h1>My Tasks</h1>
+          <p>Keep track of work assigned to you and tasks you created.</p>
+        </div>
+        <Link className="dashboard-action" to="/create-task" state={{ from: "/tasks" }}>
+          <span aria-hidden="true">+</span>
+          Create task
+        </Link>
+      </header>
 
       {error && <p className="error" role="alert">{error}</p>}
 
       {tasks.length === 0 ? (
-        <p>No tasks yet.</p>
+        <div className="task-page-empty" role="status">
+          <span className="task-empty-icon" aria-hidden="true">✓</span>
+          <h2>No tasks yet</h2>
+          <p>Your tasks will show up here once they're assigned or created.</p>
+          <Link className="dashboard-action" to="/create-task" state={{ from: "/tasks" }}>
+            Create your first task
+          </Link>
+        </div>
       ) : (
-
         <div className="task-list">
-
           {tasks.map((task) => (
-
-            <div className="task-card" key={task.id}>
-
-              <h3>{task.title}</h3>
-              <PriorityBadge priority={task.priority} />
-
-              <p>{task.description}</p>
-              {task.deadline && <p>Deadline: {task.deadline}</p>}
-
-              <span className={`task-status${task.completed ? " is-complete" : ""}`}>
-                {task.completed ? "Completed" : "Pending"}
-              </span>
-
-              <p>
-                Assigned to: {task.assignee?.name || "Unassigned"}
+            <article className="task-card" key={task.id}>
+              <div className="task-card-heading">
+                <h2>{task.title}</h2>
+                <PriorityBadge priority={task.priority} />
+              </div>
+              <div className="task-card-badges">
+                <span className={`task-status${task.completed ? " is-complete" : ""}`}>
+                  {task.completed ? "Completed" : "In progress"}
+                </span>
+                {task.deadline && (
+                  <span className="task-deadline">Due {task.deadline}</span>
+                )}
+              </div>
+              <p className="task-card-description">{task.description || "No description provided."}</p>
+              <p className="task-card-assignment">
+                <span>Assigned to</span>
+                <strong>{task.assignee?.name || "Unassigned"}</strong>
               </p>
-
-              <button
-                onClick={() => handleToggleCompleted(task)}
-                disabled={pendingTaskId === task.id}
-              >
-                {pendingTaskId === task.id
-                  ? "Saving..."
-                  : task.completed
-                    ? "Reopen"
-                    : "Mark complete"}
-              </button>
-
-              {task.owner_id === currentUserId && (
+              <div className="task-card-actions">
                 <button
-                  onClick={() => handleDelete(task.id)}
+                  type="button"
+                  onClick={() => handleToggleCompleted(task)}
                   disabled={pendingTaskId === task.id}
                 >
-                  {pendingTaskId === task.id ? "Saving..." : "Delete"}
+                  {pendingTaskId === task.id
+                    ? "Saving..."
+                    : task.completed
+                      ? "Reopen task"
+                      : "Mark complete"}
                 </button>
-              )}
-
-            </div>
-
+                {task.owner_id === currentUserId && (
+                  <button
+                    className="task-delete-button"
+                    type="button"
+                    onClick={() => handleDelete(task.id)}
+                    disabled={pendingTaskId === task.id}
+                  >
+                    {pendingTaskId === task.id ? "Saving..." : "Delete task"}
+                  </button>
+                )}
+              </div>
+            </article>
           ))}
-
         </div>
-
       )}
 
       <Pagination pagination={pagination} onPageChange={handlePageChange} />

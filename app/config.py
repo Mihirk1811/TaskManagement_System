@@ -58,5 +58,9 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    # ollama settings
+    ollama_base_url: str = "http://localhost:11434"
+    ollama_model: str = "llama3.2"
+
 
 settings = Settings()
