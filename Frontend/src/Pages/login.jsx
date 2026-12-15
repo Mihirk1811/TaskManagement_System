@@ -11,7 +11,6 @@ function Login({ adminOnly = false }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [rememberMe, setRememberMe] = useState(false);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -30,7 +29,7 @@ function Login({ adminOnly = false }) {
         password,
       });
 
-      login(data.access_token, rememberMe);
+      login(data.access_token);
       const user = await getCurrentUser();
 
       if (adminOnly) {
@@ -123,15 +122,6 @@ function Login({ adminOnly = false }) {
         </div>
 
         <div className="auth-options">
-          <label className="auth-remember">
-            <input
-              type="checkbox"
-              checked={rememberMe}
-              onChange={(event) => setRememberMe(event.target.checked)}
-            />
-            <span className="auth-checkbox-box" aria-hidden="true" />
-            <span>Remember me</span>
-          </label>
           <Link to="/forgot-password">Forgot password?</Link>
         </div>
 

@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, Query, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 
-from .. import service
+from ..service import service
 from .. import models
 from .. import schemas
 from ..database import get_db

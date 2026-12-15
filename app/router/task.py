@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app import schemas
-from app import service
+from app.service import service
 from app.database import get_db
 from app.oauth2 import get_current_user
 from app.models import User

@@ -1,5 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
+import {
+  CheckSquare,
+  ChevronDown,
+  ChevronUp,
+  ClipboardList,
+  LayoutDashboard,
+  Moon,
+  Sun,
+  UserRoundCheck,
+  UsersRound,
+} from "lucide-react";
 import { useAuth } from "../context/Authcontext.js";
 
 function Navbar() {
@@ -16,7 +27,7 @@ function Navbar() {
   const profileMenuRef = useRef(null);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [theme, setTheme] = useState(
-    () => localStorage.getItem("taskflow-theme") === "dark" ? "dark" : "light"
+    () => localStorage.getItem("taskflow-theme") === "light" ? "light" : "dark"
   );
   const isGuestPage = ["/login", "/admin/login", "/register"].includes(
     location.pathname
@@ -24,10 +35,6 @@ function Navbar() {
   const hideOnAuthPage = isGuestPage;
   const showAuthenticatedLinks =
     isAuthenticated && !isGuestPage && !userLoading && !userError;
-  const createTaskReturnTo =
-    location.pathname === "/create-task"
-      ? location.state?.from || (isAdmin ? "/admin/tasks" : "/tasks")
-      : `${location.pathname}${location.search}${location.hash}`;
   const userName = currentUser?.name?.trim() || "User";
   const userInitial = userName.charAt(0).toLocaleUpperCase();
   const userRole = currentUser?.role === "super_admin"
@@ -102,36 +109,26 @@ function Navbar() {
         <div className="nav-links">
           {showAuthenticatedLinks ? (
             <>
-              <NavLink
-                className="nav-create"
-                to="/create-task"
-                state={{ from: createTaskReturnTo }}
-                aria-label="Create task"
-                title="Create task"
-                data-tooltip="Create task"
-              >
-                <span className="nav-create-icon" aria-hidden="true">+</span>
-              </NavLink>
               <NavLink to="/dashboard" aria-label="Dashboard" title="Dashboard">
-                <span className="nav-short" aria-hidden="true">D</span>
+                <LayoutDashboard className="nav-icon" size={19} aria-hidden="true" />
                 <span className="nav-label">Dashboard</span>
               </NavLink>
               <NavLink to="/tasks" aria-label="My tasks" title="My tasks">
-                <span className="nav-short" aria-hidden="true">M</span>
+                <CheckSquare className="nav-icon" size={19} aria-hidden="true" />
                 <span className="nav-label">My tasks</span>
               </NavLink>
               {isAdmin && (
                 <>
                   <NavLink to="/assigned-to" aria-label="Assigned to" title="Assigned to">
-                    <span className="nav-short" aria-hidden="true">A</span>
+                    <UserRoundCheck className="nav-icon" size={19} aria-hidden="true" />
                     <span className="nav-label">Assigned to</span>
                   </NavLink>
                   <NavLink to="/admin" end aria-label="Team workspace" title="Team workspace">
-                    <span className="nav-short" aria-hidden="true">T</span>
+                    <UsersRound className="nav-icon" size={19} aria-hidden="true" />
                     <span className="nav-label">Team workspace</span>
                   </NavLink>
                   <NavLink to="/admin/tasks" aria-label="Team tasks" title="Team tasks">
-                    <span className="nav-short" aria-hidden="true">W</span>
+                    <ClipboardList className="nav-icon" size={19} aria-hidden="true" />
                     <span className="nav-label">Team tasks</span>
                   </NavLink>
                 </>
@@ -156,7 +153,9 @@ function Navbar() {
               )
             }
           >
-            <span aria-hidden="true">{theme === "dark" ? "☀" : "☾"}</span>
+            {theme === "dark"
+              ? <Sun size={20} aria-hidden="true" />
+              : <Moon size={20} aria-hidden="true" />}
           </button>
           {showAuthenticatedLinks && currentUser && (
             <div className="profile-menu-wrapper" ref={profileMenuRef}>
@@ -173,12 +172,12 @@ function Navbar() {
                   {userInitial}
                 </span>
                 <span className="profile-trigger-details">
-                  <span className="profile-trigger-name">Hello! {userName}</span>
+                  <span className="profile-trigger-name">{userName}</span>
                   <span className="profile-trigger-role">{userRole}</span>
                 </span>
-                <span className="profile-trigger-chevron" aria-hidden="true">
-                  {profileMenuOpen ? "⌃" : "⌄"}
-                </span>
+                {profileMenuOpen
+                  ? <ChevronUp className="profile-trigger-chevron" size={17} aria-hidden="true" />
+                  : <ChevronDown className="profile-trigger-chevron" size={17} aria-hidden="true" />}
               </button>
               {profileMenuOpen && (
                 <div className="profile-dropdown" id="profile-menu" role="menu">

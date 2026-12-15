@@ -50,28 +50,50 @@ function AssignedTo() {
 
   return (
     <main className="tasks-container">
-      <h1>Assigned to</h1>
-      <p>Tasks you assigned and the team members responsible for them.</p>
-      <Link className="dashboard-action" to="/create-task" state={{ from: "/assigned-to" }}>
-        Create task
-      </Link>
+      <header className="tasks-page-heading">
+        <div>
+          <p className="eyebrow">TEAM WORKSPACE</p>
+          <h1>Assigned to</h1>
+          <p>Tasks you assigned and the team members responsible for them.</p>
+        </div>
+        <Link className="dashboard-action" to="/create-task" state={{ from: "/assigned-to" }}>
+          <span aria-hidden="true">+</span>
+          Create task
+        </Link>
+      </header>
 
       {error && <p className="error" role="alert">{error}</p>}
 
       {tasks.length === 0 ? (
-        <p>No tasks assigned to others yet.</p>
+        <div className="task-page-empty" role="status">
+          <span className="task-empty-icon" aria-hidden="true">✓</span>
+          <h2>No team tasks yet</h2>
+          <p>Tasks you assign to teammates will appear here.</p>
+          <Link className="dashboard-action" to="/create-task" state={{ from: "/assigned-to" }}>
+            Assign a task
+          </Link>
+        </div>
       ) : (
         <div className="task-list">
           {tasks.map((task) => (
             <article className="task-card" key={task.id}>
-              <h3>{task.title}</h3>
-              <PriorityBadge priority={task.priority} />
-              <p>{task.description || "No description"}</p>
-              <p>Assigned to: {task.assignee?.name || "Unknown team member"}</p>
-              {task.deadline && <p>Deadline: {task.deadline}</p>}
-              <span className={`task-status${task.completed ? " is-complete" : ""}`}>
-                {task.completed ? "Completed" : "Pending"}
-              </span>
+              <div className="task-card-heading">
+                <h2>{task.title}</h2>
+                <PriorityBadge priority={task.priority} />
+              </div>
+              <div className="task-card-badges">
+                <span className={`task-status${task.completed ? " is-complete" : ""}`}>
+                  {task.completed ? "Completed" : "In progress"}
+                </span>
+                {task.deadline && (
+                  <span className="task-deadline">Due {task.deadline}</span>
+                )}
+              </div>
+              <p className="task-card-description">{task.description || "No description provided."}</p>
+              <p className="task-card-assignment">
+                <span>Assigned to</span>
+                <strong>{task.assignee?.name || "Unknown team member"}</strong>
+              </p>
             </article>
           ))}
         </div>
