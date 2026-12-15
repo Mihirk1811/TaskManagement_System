@@ -13,6 +13,21 @@
 Compose starts PostgreSQL, Redis, the FastAPI API, the Celery worker, and the
 React frontend. Database migrations run before the API starts.
 
+On first startup, the Ollama container downloads `llama3.2` automatically. The
+download can take several minutes and is stored in the `ollama_data` Docker
+volume, so it only needs to download once:
+
+```sh
+docker compose up --build
+```
+
+The API waits for Ollama and the model health check before starting. To verify
+the model is available:
+
+```sh
+docker compose exec ollama ollama list
+```
+
 - Frontend: <http://localhost:5173>
 - API: <http://localhost:8000>
 - API docs: <http://localhost:8000/docs>

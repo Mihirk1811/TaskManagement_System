@@ -34,6 +34,7 @@ services:
       CELERY_RESULT_BACKEND: redis://redis:6379/2
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
       OLLAMA_BASE_URL: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2}
     ports:
       - "8000:8000"
     depends_on:
@@ -109,15 +110,15 @@ services:
     restart: unless-stopped
     entrypoint: ["/bin/sh", "-c"]
     environment:
-      OLLAMA_MODEL: llama3.2
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2}
     ports:
       - "11434:11434"
     volumes:
       - ollama_data:/root/.ollama
     command:
-      - "ollama serve & pid=$$!; sleep 3; ollama pull \"$${OLLAMA_MODEL}\"; wait $$pid"
+      - "ollama serve & pid=$$!; until ollama list >/dev/null 2>&1; do sleep 1; done; ollama pull \"$${OLLAMA_MODEL}\" || exit 1; wait $$pid"
     healthcheck:
-      test: ["CMD-SHELL", "ollama list | grep -q llama3.2"]
+      test: ["CMD-SHELL", "ollama list | grep -q \"$${OLLAMA_MODEL}\""]
       interval: 10s
       timeout: 5s
       retries: 30
